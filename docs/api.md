@@ -700,3 +700,47 @@ plus l'affichage par-dessus (`SYSTEM_ALERT_WINDOW`), l'administrateur de l'appar
 d'économie d'énergie (`dumpsys deviceidle whitelist +be.jeedomtv`). À relancer après chaque
 `adb install -r`, qui peut réinitialiser les autorisations. L'écran de configuration de la TV affiche
 l'état de chaque permission.
+
+## Écran tactile et position (écran de voiture)
+
+L'application tourne aussi sur un écran tactile sans télécommande (boîtier Android de voiture). Rien ne
+change pour une TV : les ajouts ci-dessous sont facultatifs et absents sur TV.
+
+### Toucher = présence
+
+Un **toucher de l'écran** (tap, glissé) compte comme une touche de télécommande pour la présence :
+`idleSeconds` repart de 0, `inUse` (une touche depuis moins de 10 min) et `humanTookOver` en tiennent
+compte, et la règle d'envoi (« première touche après 60 s », « au plus une fois par minute ») s'applique.
+`capabilities.touch` : `true` si l'appareil a un écran tactile et observe les touchers dans l'application
+(les touchers dans les autres applications ne sont pas observés). Sur un appareil tactile sans service
+d'accessibilité, `capabilities.keys` vaut `true` dès que les touchers sont observés : `idleSeconds` est
+alors mesuré sur les seuls touchers.
+
+### `state.location`
+
+```json
+{"location": {"lat": 50.8503, "lon": 4.3517, "accuracy": 12, "speed": 13.4, "ageSeconds": 3}}
+```
+
+- Envoyé seulement si l'appareil a la permission de localisation (`ACCESS_FINE_LOCATION`, accordée par
+  ADB) ; sinon le champ est absent et `capabilities.location` vaut `false`.
+- `lat`, `lon` : degrés décimaux (WGS 84) ; `accuracy` : mètres ; `speed` : m/s, `null` si inconnue ;
+  `ageSeconds` : âge du relevé au moment de l'envoi.
+- **Quand envoyer** : au premier relevé après le démarrage, puis dès que la position a bougé d'au moins
+  **50 m** depuis le dernier envoi, au plus une fois toutes les **15 s** ; immobile, au moins une fois
+  toutes les **10 min**. Pas d'envoi quand l'écran est éteint. Un relevé de plus de **2 min** n'est
+  jamais envoyé (au réveil de l'écran, on attend un relevé frais).
+- `location: null` : position perdue (plus de relevé depuis 10 min).
+
+### Côté Jeedom
+
+| Commande | Type | Effet |
+|---|---|---|
+| `Position` | info / string | `lat,lon` du dernier relevé (vide si inconnue). |
+| `Distance maison` | info / numeric (m) | Distance à vol d'oiseau entre la position et la maison (latitude / longitude de la configuration générale de Jeedom), arrondie au mètre ; **inchangée** si l'une des deux est inconnue (une info numérique de Jeedom ne peut pas être vide : 0 voudrait dire « à la maison »). |
+| `À proximité` | info / binary | `1` quand `Distance maison` passe **sous** le rayon de l'équipement (défaut 500 m), `0` quand elle repasse **au-dessus du double** du rayon (hystérésis : pas de clignotement en bordure). |
+
+Réglage de l'équipement : rayon de proximité (m). Les commandes ne sont créées que lorsque l'appareil
+a déjà envoyé `capabilities.location = true` ou une position lisible au moins une fois (une TV n'en reçoit
+jamais). Le plugin ignore une position dont `ageSeconds` dépasse 300 s (`Position`, `Distance maison` et
+`À proximité` restent inchangées). `location: null` vide `Position` et laisse les deux autres inchangées.
