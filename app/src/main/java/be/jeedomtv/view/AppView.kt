@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import be.jeedomtv.controller.AppController
+import be.jeedomtv.controller.TouchCommand
 import be.jeedomtv.model.AppState
 import be.jeedomtv.model.Screen
 
@@ -40,11 +41,18 @@ fun AppView(controller: AppController) {
                 corner.isStart -> Alignment.BottomStart
                 else -> Alignment.BottomEnd
             }
-            NotificationView(banner, videoAllowed, Modifier.align(alignment).padding(24.dp), waiting = state.waitingNotifications)
+            // Touchée : la notification se ferme (la suivante en attente prend sa place).
+            NotificationView(
+                banner,
+                videoAllowed,
+                Modifier.align(alignment).padding(24.dp).onTouch(TouchCommand.DismissNotification),
+                waiting = state.waitingNotifications,
+            )
         }
         // Question de Jeedom dans l'application (en superposition, c'est une fenêtre à part).
         state.question?.takeIf { !it.inOverlay }?.let { question ->
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
+            // Le voile retient les appuis : rien ne part à la page dessous pendant la question.
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).absorbTouch())
             QuestionDialog(question, Modifier.align(Alignment.Center))
         }
     }

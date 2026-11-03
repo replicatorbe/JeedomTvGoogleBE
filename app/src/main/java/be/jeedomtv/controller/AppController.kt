@@ -257,6 +257,98 @@ class AppController(
         }
     }
 
+    /**
+     * Appui sur l'écran tactile. Retourne true s'il a été traité ; false pour un bouton Retour
+     * non traité (l'activité applique alors son comportement par défaut : quitter l'application).
+     */
+    fun onTouch(touch: TouchCommand): Boolean {
+        val current = state.value
+        return when (touch) {
+            is TouchCommand.Key -> onCommand(touch.command)
+            is TouchCommand.Tab -> touchTab(touch.pageIndex, current)
+            is TouchCommand.Tile -> touchTile(touch.index, current)
+            is TouchCommand.Answer -> touchAnswer(touch.index, current)
+            is TouchCommand.Choice -> touchChoice(touch.index, current)
+            is TouchCommand.Gauge -> touchGauge(touch.fraction, current)
+            TouchCommand.DismissNotification -> touchNotification()
+            TouchCommand.ClosePanel -> touchClosePanel(current)
+        }
+    }
+
+    /** Onglets et tuiles touchés : écran des pages ou panneau, sans question ni tableau des trains. */
+    private fun touchesGrid(current: AppState): Boolean =
+        current.question == null &&
+            (current.overlay is Overlay.Panel || current.screen == Screen.Pages) &&
+            current.currentPage?.isBoard != true
+
+    /**
+     * Onglet touché : comme ◀ ▶ dans les onglets, la page s'affiche aussitôt et le focus reste dans
+     * les onglets. Réglage, choix ou confirmation en cours (panneau, où les onglets restent
+     * visibles) : abandonnés, comme avec une touche de couleur.
+     */
+    private fun touchTab(pageIndex: Int, current: AppState): Boolean {
+        if (!touchesGrid(current)) return false
+        if (current.pages.getOrNull(pageIndex)?.hidden != false) return false
+        val panel = current.overlay is Overlay.Panel
+        if (!panel) cancelAutoReturn()
+        update { it.copy(pageIndex = pageIndex, focusedIndex = 0, focusZone = FocusZone.Tabs, adjust = null, choice = null, confirm = null) }
+        if (panel) restartPanelIdleTimer()
+        return true
+    }
+
+    /** Tuile touchée : le focus va sur elle, puis OK (même effet qu'à la télécommande). */
+    private fun touchTile(index: Int, current: AppState): Boolean {
+        if (!touchesGrid(current)) return false
+        // Un mode qui garde la main : la grille est sous le voile (ou remplacée, dans le panneau).
+        if (current.confirm != null || current.choice != null || current.adjust != null) return false
+        if (index !in current.currentPage?.tiles.orEmpty().indices) return false
+        update { it.copy(focusZone = FocusZone.Tiles, focusedIndex = index) }
+        return onCommand(RemoteCommand.Ok)
+    }
+
+    /** Réponse touchée : sélectionnée puis envoyée, comme 1-N puis OK. */
+    private fun touchAnswer(index: Int, current: AppState): Boolean {
+        val question = current.question ?: return false
+        if (question.status != QuestionStatus.Choosing || index !in question.answers.indices) return false
+        selectAnswer(index)
+        return onCommand(RemoteCommand.Ok)
+    }
+
+    /** Choix touché (tuile `select`) : sélectionné puis envoyé, comme ◀ ▶ puis OK. */
+    private fun touchChoice(index: Int, current: AppState): Boolean {
+        if (current.question != null || current.confirm != null) return false
+        if (current.choice == null || index !in current.choiceTile?.choices.orEmpty().indices) return false
+        selectChoice(index)
+        return onCommand(RemoteCommand.Ok)
+    }
+
+    /** Jauge touchée : la valeur en attente suit le doigt (bornée, sur le pas), sans rien envoyer. */
+    private fun touchGauge(fraction: Double, current: AppState): Boolean {
+        if (current.question != null || current.confirm != null) return false
+        val tile = current.adjustTile ?: return false
+        val min = tile.min ?: return false
+        val max = tile.max ?: return false
+        if (current.adjust?.pending == null) return false
+        if (current.overlay is Overlay.Panel) restartPanelIdleTimer() else cancelAutoReturn()
+        setPending(tile, min + fraction.coerceIn(0.0, 1.0) * (max - min))
+        return true
+    }
+
+    /** « Fermer » du panneau : comme Retour depuis la grille, quel que soit le focus. La question garde la main. */
+    private fun touchClosePanel(current: AppState): Boolean {
+        if (current.question != null || current.overlay !is Overlay.Panel) return false
+        dismissOverlay(restoreSelection = true)
+        return true
+    }
+
+    /** Notification touchée : retirée comme à la fin de sa durée ; la suivante en attente s'affiche. */
+    private fun touchNotification(): Boolean {
+        if (displayedBanner() == null) return false
+        clearDisplayedNotification()
+        pumpNotifications()
+        return true
+    }
+
     /** L'écran de l'application devient visible ou passe derrière une autre application. */
     fun onUiVisibilityChanged(visible: Boolean) {
         update { it.copy(uiVisible = visible, foregroundRequested = it.foregroundRequested && !visible) }

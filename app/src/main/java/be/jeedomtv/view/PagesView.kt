@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import be.jeedomtv.BuildConfig
+import be.jeedomtv.controller.RemoteCommand
+import be.jeedomtv.controller.TouchCommand
 import be.jeedomtv.controller.formatValue
 import be.jeedomtv.model.Adjust
 import be.jeedomtv.model.AppState
@@ -110,15 +112,19 @@ fun PagesView(state: AppState) {
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            HelpLine(helpText(state))
+            // Écran tactile seul : pas de rappel des touches, les éléments se touchent directement.
+            if (LocalRemoteHints.current) {
+                Spacer(Modifier.height(8.dp))
+                HelpLine(helpText(state))
+            }
         }
 
         // Voile sur la grille : le panneau de réglage ou la confirmation ressort nettement.
+        // Touché en dehors de la boîte : comme Retour (annuler) ; la grille dessous ne reçoit rien.
         val choiceTile = state.choiceTile
         val choice = state.choice
         if ((state.adjustTile != null && state.adjust != null) || state.confirm != null || (choiceTile != null && choice != null)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).onTouchKey(RemoteCommand.Back))
         }
         state.adjustTile?.let { tile ->
             state.adjust?.let { adjust -> AdjustPanel(tile, adjust, Modifier.align(Alignment.Center)) }
@@ -150,6 +156,26 @@ private fun Header(state: AppState) {
         } else {
             state.tvName?.let { Text(it, color = JeedomTvColors.TextMuted, fontSize = 16.sp, maxLines = 1) }
         }
+        // Écran tactile seul (pas de touche Menu) : roue dentée vers l'écran de configuration.
+        if (!LocalRemoteHints.current) {
+            Spacer(Modifier.width(16.dp))
+            TouchIconButton("mdi:cog-outline", RemoteCommand.Menu)
+        }
+    }
+}
+
+/** Bouton rond à toucher, équivalent à la touche [command] (écran tactile seul). */
+@Composable
+internal fun TouchIconButton(icon: String, command: RemoteCommand, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(44.dp)
+            .background(Color.White.copy(alpha = 0.08f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+            .onTouchKey(command),
+        contentAlignment = Alignment.Center,
+    ) {
+        MdiIcon(icon, Color.White, 24.dp)
     }
 }
 
@@ -186,17 +212,23 @@ internal fun PageTabs(state: AppState, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items(tabs, key = { (index, page) -> "$index:${page.id}" }) { (index, page) ->
-            PageTab(page, selected = index == state.pageIndex, targeted = index == state.pageIndex && state.focusZone == FocusZone.Tabs)
+            PageTab(
+                page,
+                selected = index == state.pageIndex,
+                targeted = index == state.pageIndex && state.focusZone == FocusZone.Tabs,
+                // Onglet touché : la page s'affiche, comme ◀ ▶ dans les onglets.
+                modifier = Modifier.onTouch(TouchCommand.Tab(index)),
+            )
         }
     }
 }
 
 @Composable
-internal fun PageTab(page: Page, selected: Boolean, targeted: Boolean = false) {
+internal fun PageTab(page: Page, selected: Boolean, targeted: Boolean = false, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(50)
     val color = if (selected) Color.White else Color.White.copy(alpha = 0.6f)
     Column(
-        Modifier
+        modifier
             .background(if (targeted) Color.White.copy(alpha = 0.14f) else Color.Transparent, shape)
             .border(2.dp, if (targeted) Color.White else Color.Transparent, shape)
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
@@ -262,7 +294,8 @@ internal fun TileGrid(
             verticalArrangement = Arrangement.spacedBy(TileSpacing),
             // Marge autour des tuiles : l'agrandissement et l'ombre de la tuile sélectionnée ne sont pas rognés.
             contentPadding = PaddingValues(GridPadding),
-            userScrollEnabled = false,
+            // Télécommande : la grille suit la sélection. Écran tactile seul : elle défile aussi au doigt.
+            userScrollEnabled = !LocalRemoteHints.current,
             modifier = Modifier.fillMaxSize(),
         ) {
             // Ids opaques et supposés uniques : la position dans la clé évite tout plantage sur un doublon.
@@ -274,7 +307,8 @@ internal fun TileGrid(
                     focused = state.focusZone == FocusZone.Tiles && index == state.focusedIndex,
                     flashing = tile.id == state.flashTileId,
                     confirmed = tile.id == state.confirmedTileId,
-                    modifier = Modifier.height(tileHeight),
+                    // Tuile touchée : focus dessus, puis OK (même effet qu'à la télécommande).
+                    modifier = Modifier.height(tileHeight).onTouch(TouchCommand.Tile(index)),
                 )
             }
         }
@@ -298,6 +332,7 @@ internal fun AdjustPanel(tile: Tile, adjust: Adjust, modifier: Modifier = Modifi
         modifier
             .width(720.dp)
             .jeedomCard()
+            .absorbTouch()
             .padding(horizontal = 40.dp, vertical = if (compact) 12.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -320,28 +355,48 @@ internal fun AdjustPanel(tile: Tile, adjust: Adjust, modifier: Modifier = Modifi
             Gauge(
                 fraction = ((pending - min) / span).toFloat(),
                 currentFraction = tile.numericValue?.let { ((it - min) / span).toFloat() },
+                // Touchée ou glissée : la valeur en attente suit le doigt (envoyée par « Envoyer »).
+                modifier = Modifier.onGaugeTouch(),
             )
             Row(Modifier.fillMaxWidth()) {
-                Text(formatValue(min, tile.displayUnit), color = CardTextMuted, fontSize = 16.sp)
+                // Bornes touchées : comme ◀ ▶ (min / max).
+                Text(formatValue(min, tile.displayUnit), color = CardTextMuted, fontSize = 16.sp, modifier = Modifier.onTouchKey(RemoteCommand.Left))
                 Spacer(Modifier.weight(1f))
                 Text("Actuel : ${tileValueText(tile)}", color = CardTextSecondary, fontSize = 16.sp)
                 Spacer(Modifier.weight(1f))
-                Text(formatValue(max, tile.displayUnit), color = CardTextMuted, fontSize = 16.sp)
+                Text(formatValue(max, tile.displayUnit), color = CardTextMuted, fontSize = 16.sp, modifier = Modifier.onTouchKey(RemoteCommand.Right))
+            }
+            // Écran tactile seul : − / + (▼ ▲), puis envoyer (OK) ou annuler (Retour).
+            if (!LocalRemoteHints.current) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    KeyPill("", "−", primary = false, command = RemoteCommand.Down)
+                    KeyPill("", "+", primary = false, command = RemoteCommand.Up)
+                    Spacer(Modifier.width(24.dp))
+                    KeyPill("OK", "Envoyer", primary = true, command = RemoteCommand.Ok)
+                    KeyPill("Retour", "Annuler", primary = false, command = RemoteCommand.Back)
+                }
             }
         } else {
+            val hints = LocalRemoteHints.current
             Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                ShutterOrder("▲", "Monter")
-                ShutterOrder("■", "Stop (OK)")
-                ShutterOrder("▼", "Descendre")
+                ShutterOrder("▲", "Monter", RemoteCommand.Up)
+                ShutterOrder("■", if (hints) "Stop (OK)" else "Stop", RemoteCommand.Ok)
+                ShutterOrder("▼", "Descendre", RemoteCommand.Down)
+                if (!hints) ShutterOrder("✕", "Fermer", RemoteCommand.Back)
             }
             Text("Volet sans retour de position", color = CardTextMuted, fontSize = 16.sp)
         }
     }
 }
 
+/** Ordre direct du volet ; touché, il agit comme la touche [command]. */
 @Composable
-private fun ShutterOrder(symbol: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun ShutterOrder(symbol: String, label: String, command: RemoteCommand) {
+    Column(
+        Modifier.onTouchKey(command),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Box(
             Modifier.size(56.dp).background(Color.White.copy(alpha = 0.08f), CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
             contentAlignment = Alignment.Center,

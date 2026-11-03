@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import be.jeedomtv.controller.RemoteCommand
+import be.jeedomtv.controller.TouchCommand
 import be.jeedomtv.model.AppState
 import be.jeedomtv.model.FocusZone
 import be.jeedomtv.model.Overlay
@@ -119,7 +121,13 @@ fun OverlayPanelView(state: AppState) {
         if (state.header.isNotEmpty()) InfoHeader(state.header, Modifier.fillMaxWidth().padding(horizontal = 8.dp), compact = true)
         state.banner?.let { banner ->
             val waiting = state.waitingNotifications.takeIf { it > 0 }?.let { "  (+$it)" }.orEmpty()
-            PanelLine(listOf(banner.title, banner.message).filter { it.isNotBlank() }.joinToString(" · ") + waiting, Color.White.copy(alpha = 0.08f), maxLines = 2)
+            PanelLine(
+                listOf(banner.title, banner.message).filter { it.isNotBlank() }.joinToString(" · ") + waiting,
+                Color.White.copy(alpha = 0.08f),
+                maxLines = 2,
+                // Touchée : la notification se ferme, comme dans l'application.
+                modifier = Modifier.onTouch(TouchCommand.DismissNotification),
+            )
         }
         // Ordre refusé, Jeedom injoignable : sans ce message, un interrupteur revenu à son état
         // d'avant ne disait pas pourquoi.
@@ -142,7 +150,15 @@ fun OverlayPanelView(state: AppState) {
             }
             else -> TileGrid(page, state, visibleRows = 2, fixedTileHeight = PanelTileHeight)
         }
-        HelpLine(panelHelpText(state))
+        if (LocalRemoteHints.current) {
+            HelpLine(panelHelpText(state))
+        } else {
+            // Écran tactile seul : Menu et Retour en boutons (ouvrir l'application, fermer le panneau).
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End)) {
+                KeyPill("Menu", "Ouvrir l'application", primary = false, command = RemoteCommand.Menu)
+                KeyPill("Retour", "Fermer", primary = false, modifier = Modifier.onTouch(TouchCommand.ClosePanel))
+            }
+        }
     }
 }
 
@@ -174,9 +190,16 @@ private fun PanelSlot(height: Dp, content: @Composable () -> Unit) {
 
 /** Ligne de message dans le panneau (bandeau d'un `notify`, erreur). */
 @Composable
-internal fun PanelLine(text: String, background: Color, maxLines: Int, icon: String? = null, iconColor: Color = Color.White) {
+internal fun PanelLine(
+    text: String,
+    background: Color,
+    maxLines: Int,
+    icon: String? = null,
+    iconColor: Color = Color.White,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(background, RoundedCornerShape(12.dp))
             .padding(horizontal = 16.dp, vertical = 6.dp),

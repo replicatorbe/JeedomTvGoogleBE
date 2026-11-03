@@ -45,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import be.jeedomtv.controller.RemoteCommand
+import be.jeedomtv.controller.TouchCommand
 import be.jeedomtv.model.AppState
 import be.jeedomtv.model.Question
 import be.jeedomtv.model.QuestionStatus
@@ -176,7 +178,11 @@ fun QuestionBanner(question: Question, modifier: Modifier = Modifier) {
             QuestionStatus.Choosing -> {
                 Answers(question, large = false)
                 Countdown(question)
-                Text(questionHelpText(question), color = CardTextMuted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (LocalRemoteHints.current) {
+                    Text(questionHelpText(question), color = CardTextMuted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    CloseQuestionPill()
+                }
             }
             QuestionStatus.Sending -> {
                 Answers(question, large = false)
@@ -227,7 +233,11 @@ private fun QuestionContent(question: Question, large: Boolean) {
         QuestionStatus.Choosing -> {
             Answers(question, large)
             Countdown(question)
-            Text(questionHelpText(question), color = CardTextMuted, fontSize = 13.sp, maxLines = 1)
+            if (LocalRemoteHints.current) {
+                Text(questionHelpText(question), color = CardTextMuted, fontSize = 13.sp, maxLines = 1)
+            } else {
+                CloseQuestionPill()
+            }
         }
         QuestionStatus.Sending -> {
             Answers(question, large)
@@ -238,6 +248,12 @@ private fun QuestionContent(question: Question, large: Boolean) {
         QuestionStatus.AlreadyAnswered -> Result("mdi:information-outline", SoftBlue, ALREADY_ANSWERED, large)
         is QuestionStatus.AnsweredElsewhere -> Result("mdi:check-circle-outline", SoftBlue, answeredElsewhereText(status), large)
     }
+}
+
+/** Écran tactile seul, à la place du rappel des touches : fermer sans répondre (Retour). */
+@Composable
+private fun CloseQuestionPill() {
+    KeyPill("Retour", "Fermer sans répondre", primary = false, command = RemoteCommand.Back)
 }
 
 /** Réponse refusée en 409 : une autre TV a répondu à la question (ton neutre). */
@@ -258,7 +274,9 @@ private fun Result(icon: String, color: Color, text: String, large: Boolean) {
 
 /**
  * Réponses en pilules ; la sélection est blanche à texte sombre (et légèrement agrandie), les
- * autres ont un contour discret. Elles passent à la ligne si elles ne tiennent pas.
+ * autres ont un contour discret. Elles passent à la ligne si elles ne tiennent pas. Une réponse
+ * touchée est envoyée aussitôt (comme son chiffre puis OK) ; les chiffres ne sont rappelés
+ * qu'avec la télécommande.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -272,6 +290,7 @@ private fun Answers(question: Question, large: Boolean) {
             val textColor = if (selected) FocusedText else Color.White
             Row(
                 modifier = Modifier
+                    .onTouch(TouchCommand.Answer(index))
                     .scale(if (selected) 1.05f else 1f)
                     .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f), PillShape)
                     .border(1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.3f), PillShape)
@@ -279,7 +298,7 @@ private fun Answers(question: Question, large: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (question.answers.size <= 9) {
+                if (question.answers.size <= 9 && LocalRemoteHints.current) {
                     Text("${index + 1}", color = textColor.copy(alpha = 0.55f), fontSize = if (large) 18.sp else 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(

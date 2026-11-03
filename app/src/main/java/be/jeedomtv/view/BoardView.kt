@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import be.jeedomtv.controller.RemoteCommand
+import be.jeedomtv.controller.TouchCommand
 import be.jeedomtv.model.AppState
 import be.jeedomtv.model.Board
 import be.jeedomtv.model.BoardSection
@@ -143,7 +145,7 @@ fun BoardView(page: Page, state: AppState, inOverlay: Boolean = false) {
             Spacer(Modifier.weight(1f))
             banner?.let {
                 val waiting = state.waitingNotifications.takeIf { it > 0 }?.let { "  (+$it)" }.orEmpty()
-                PanelLine(listOf(it.title, it.message).filter { text -> text.isNotBlank() }.joinToString(" · ") + waiting, Color.White.copy(alpha = 0.12f), maxLines = 1)
+                PanelLine(listOf(it.title, it.message).filter { text -> text.isNotBlank() }.joinToString(" · ") + waiting, Color.White.copy(alpha = 0.12f), maxLines = 1, modifier = Modifier.onTouch(TouchCommand.DismissNotification))
                 Spacer(Modifier.height(6.dp))
             }
             // « hors ligne » à côté de l'heure de lecture : les deux disent si les trains sont à jour.
@@ -152,7 +154,12 @@ fun BoardView(page: Page, state: AppState, inOverlay: Boolean = false) {
                 Text(boardUpdatedText(board), color = BoardColors.Muted, fontSize = 16.sp)
                 if (state.offline) OfflineIndicator()
                 Spacer(Modifier.weight(1f))
-                Text("Retour fermer", color = BoardColors.Muted, fontSize = 14.sp)
+                if (LocalRemoteHints.current) {
+                    Text("Retour fermer", color = BoardColors.Muted, fontSize = 14.sp)
+                } else {
+                    // Écran tactile seul : bouton à toucher, même effet que Retour.
+                    KeyPill("Retour", "Fermer", primary = false, command = RemoteCommand.Back)
+                }
             }
         }
         // Horloge en haut à droite, comme sur le quai (sur la bande météo quand elle est là).

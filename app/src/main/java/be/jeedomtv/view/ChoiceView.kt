@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import be.jeedomtv.controller.RemoteCommand
+import be.jeedomtv.controller.TouchCommand
 import be.jeedomtv.model.ChoiceMode
 import be.jeedomtv.model.Tile
 
@@ -26,7 +28,8 @@ private val ChoiceShape = RoundedCornerShape(50)
 
 /**
  * Mode de choix d'une tuile `select` : les libellés en « puces », le choix en attente sur fond
- * d'accent (envoyé par OK), la valeur actuelle marquée d'un ✓ et cerclée.
+ * d'accent (envoyé par OK), la valeur actuelle marquée d'un ✓ et cerclée. Un choix touché est
+ * sélectionné et envoyé aussitôt.
  * [compact] : version resserrée pour le panneau en superposition.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -36,6 +39,7 @@ internal fun ChoicePanel(tile: Tile, mode: ChoiceMode, modifier: Modifier = Modi
         modifier
             .widthIn(max = 860.dp)
             .jeedomCard()
+            .absorbTouch()
             .padding(horizontal = 32.dp, vertical = if (compact) 12.dp else 26.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -60,6 +64,7 @@ internal fun ChoicePanel(tile: Tile, mode: ChoiceMode, modifier: Modifier = Modi
                     maxLines = 1,
                     // Sélection : pilule blanche à texte sombre ; choix actuel : ✓ et contour ambre.
                     modifier = Modifier
+                        .onTouch(TouchCommand.Choice(index))
                         .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f), ChoiceShape)
                         .border(
                             if (isCurrent) 2.dp else 1.dp,
@@ -75,5 +80,7 @@ internal fun ChoicePanel(tile: Tile, mode: ChoiceMode, modifier: Modifier = Modi
             }
         }
         Text("Actuel : ${tile.choiceLabel ?: "—"}", color = CardTextMuted, fontSize = 16.sp)
+        // Écran tactile seul : annuler sans choisir (Retour), aussi dans le panneau, qui n'a pas de voile.
+        if (!LocalRemoteHints.current) KeyPill("Retour", "Annuler", primary = false, command = RemoteCommand.Back)
     }
 }

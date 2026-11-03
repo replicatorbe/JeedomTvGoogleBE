@@ -13,6 +13,7 @@ import be.jeedomtv.JeedomTvApp
 import be.jeedomtv.JeedomTvService
 import be.jeedomtv.controller.AppController
 import be.jeedomtv.controller.RemoteCommand
+import be.jeedomtv.controller.TouchCommand
 import be.jeedomtv.model.JeedomConfig
 import be.jeedomtv.model.Screen
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             JeedomTvTheme {
-                AppView(controller)
+                TouchInput(::onTouch) { AppView(controller) }
             }
         }
     }
@@ -102,6 +103,16 @@ class MainActivity : ComponentActivity() {
         // Non géré par le contrôleur : comportement Android normal
         // (Retour quitte l'app depuis les pages, focus Compose dans le formulaire).
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * Appui tactile. Un bouton « Fermer » que le contrôleur ne traite pas (tableau des trains de
+     * la première page) : comportement par défaut de Retour, comme pour la touche.
+     */
+    private fun onTouch(touch: TouchCommand) {
+        if (!controller.onTouch(touch) && touch == TouchCommand.Key(RemoteCommand.Back)) {
+            onBackPressedDispatcher.onBackPressed()
+        }
     }
 
     /** Ordre `exit` de Jeedom : on passe en arrière-plan sans fermer l'application. */

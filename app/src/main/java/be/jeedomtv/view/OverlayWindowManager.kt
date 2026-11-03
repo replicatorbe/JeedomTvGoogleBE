@@ -46,7 +46,8 @@ import kotlinx.coroutines.launch
  * `TYPE_APPLICATION_OVERLAY` par-dessus l'application vidéo, qui reste au premier plan.
  *
  * - Bandeau : fenêtre ni focusable ni tactile, les touches vont toujours à la vidéo.
- * - Panneau : fenêtre focusable en bas de l'écran ; ses touches passent par le contrôleur.
+ * - Panneau : fenêtre focusable en bas de l'écran ; ses touches passent par le contrôleur. Tactile
+ *   dans ses bornes seulement (FLAG_NOT_TOUCH_MODAL) : un appui au-dessus va à l'application vidéo.
  * - Question : fenêtre focusable, toujours au-dessus du bandeau et du panneau. Sans image, un
  *   bandeau compact dans le tiers inférieur (la vidéo reste visible) ; avec image, au centre.
  *
@@ -366,8 +367,11 @@ class OverlayWindowManager(
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
                 setContent {
                     JeedomTvTheme {
-                        val state by controller.state.collectAsState()
-                        content(state)
+                        // Appuis tactiles (panneau, question, tableau) : par le contrôleur, comme les touches.
+                        TouchInput({ controller.onTouch(it) }) {
+                            val state by controller.state.collectAsState()
+                            content(state)
+                        }
                     }
                 }
             }

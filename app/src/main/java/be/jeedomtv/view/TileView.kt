@@ -164,8 +164,8 @@ fun TileView(
                 modifier = Modifier.padding(end = 18.dp),
             )
         }
-        // Touches 1 à 9 : action directe sur la tuile N ; discret, dans le coin.
-        if (number in 1..9) {
+        // Touches 1 à 9 : action directe sur la tuile N ; discret, dans le coin (pas sur un écran tactile seul).
+        if (number in 1..9 && LocalRemoteHints.current) {
             Text(
                 number.toString(),
                 color = Color.White.copy(alpha = 0.35f),
