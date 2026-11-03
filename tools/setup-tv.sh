@@ -46,6 +46,18 @@ fi
 SDK="$(tv getprop ro.build.version.sdk)"
 echo "TV $SERIAL — Android SDK $SDK"
 
+# Écran tactile seul (boîtier de voiture) : ni leanback, et un écran tactile. Une TV ne reçoit
+# jamais la permission de localisation (même décision que l'application, isTouchOnly).
+FEATURES="$(tv pm list features)"
+touch_only() {
+    [[ "$FEATURES" != *"feature:android.software.leanback"* && "$FEATURES" == *"feature:android.hardware.touchscreen"* ]]
+}
+LOCATION_PERMS=(android.permission.ACCESS_FINE_LOCATION android.permission.ACCESS_COARSE_LOCATION)
+# ACCESS_BACKGROUND_LOCATION n'existe qu'à partir d'Android 10 (SDK 29).
+if (( SDK >= 29 )); then
+    LOCATION_PERMS+=(android.permission.ACCESS_BACKGROUND_LOCATION)
+fi
+
 # --- Octroi --------------------------------------------------------------------------------------
 
 # Accessibilité : ajoutée à la liste existante (les autres services restent activés).
@@ -79,6 +91,12 @@ tv dumpsys deviceidle whitelist "+$PKG" >/dev/null
 tv appops set "$PKG" RUN_IN_BACKGROUND allow >/dev/null || true
 tv appops set "$PKG" RUN_ANY_IN_BACKGROUND allow >/dev/null || true
 tv appops set "$PKG" APP_AUTO_START allow >/dev/null 2>&1 || true
+# Position (écran de voiture seulement) : contrat, « Écran tactile et position ».
+if touch_only; then
+    for perm in "${LOCATION_PERMS[@]}"; do
+        tv pm grant "$PKG" "$perm" >/dev/null || true
+    done
+fi
 
 # --- Vérification --------------------------------------------------------------------------------
 
@@ -98,6 +116,8 @@ accessibility_on() { [[ ":$(tv settings get secure enabled_accessibility_service
 listener_on() { [[ ":$(tv settings get secure enabled_notification_listeners):" == *":$LISTENER:"* ]]; }
 
 battery_exempt() { [[ "$(tv dumpsys deviceidle whitelist)" == *",$PKG,"* ]]; }
+# dumpsys package : « android.permission.X: granted=true » pour une permission d'exécution accordée.
+permission_granted() { [[ "$(tv dumpsys package "$PKG")" == *"$1: granted=true"* ]]; }
 
 # Les réglages (écouteur de notifications) sont écrits de façon asynchrone.
 sleep 2
@@ -113,6 +133,13 @@ else
 fi
 check "Administrateur de l'appareil ($ADMIN)" admin_on
 check "Exemption d'économie d'énergie (deviceidle)" battery_exempt
+if touch_only; then
+    for perm in "${LOCATION_PERMS[@]}"; do
+        check "Position (${perm#android.permission.})" permission_granted "$perm"
+    done
+else
+    printf '  –         %s\n' "Position (ACCESS_FINE_LOCATION) : sans objet sur une TV"
+fi
 
 if (( missing )); then
     echo "Des permissions manquent (voir ci-dessus). L'écran de configuration de la TV (touche Menu) en donne aussi l'état."

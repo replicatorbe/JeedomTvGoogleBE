@@ -42,6 +42,13 @@ class PresenceTracker(
     /** Début de l'inactivité : dernière touche, ou allumage de l'écran s'il est plus récent. */
     private var idleSince: Long? = null
 
+    /**
+     * Un toucher a été observé sur un écran tactile seul (`capabilities.touch`) : les touches sont
+     * dès lors observables (`capabilities.keys`), même sans service d'accessibilité, et
+     * `idleSeconds` se mesure sur les touchers (contrat, « Toucher = présence »).
+     */
+    private var touchObserved = false
+
     /** Une mise en veille a échoué : `capabilities.sleep` reste false jusqu'au redémarrage. */
     private var sleepFailed = false
 
@@ -62,15 +69,36 @@ class PresenceTracker(
 
     fun onCapabilities(capabilities: Capabilities) {
         this.capabilities = capabilities
+        // Plus d'écran tactile seul : les touchers observés ne valent plus comme touches.
+        if (!capabilities.touch) touchObserved = false
         // Touches plus observables (service désactivé) : la dernière connue ne dit plus rien.
-        if (!capabilities.keys) lastKeyAt = null
+        if (!keysObservable) lastKeyAt = null
     }
+
+    /** Touches observables : service d'accessibilité, ou touchers observés sur un écran tactile seul. */
+    private val keysObservable: Boolean
+        get() = capabilities.keys || touchObserved
+
+    /** `capabilities` signalées : les touchers observés rendent les touches observables. */
+    private val effectiveCapabilities: Capabilities
+        get() = if (touchObserved && !capabilities.keys) capabilities.copy(keys = true) else capabilities
 
     fun onKey(now: Long) {
         if (!screenOn) return
         lastKeyAt = now
         idleSince = now
         ownership.onKey(now)
+    }
+
+    /**
+     * Un toucher de l'écran dans l'application : compte comme une touche de la télécommande
+     * (`idleSeconds`, `inUse`, `humanTookOver`). Sur un écran tactile seul, il rend aussi les
+     * touches observables (`capabilities.keys`).
+     */
+    fun onTouch(now: Long) {
+        if (!screenOn) return
+        if (capabilities.touch) touchObserved = true
+        onKey(now)
     }
 
     /**
@@ -122,11 +150,11 @@ class PresenceTracker(
     }
 
     /**
-     * Secondes depuis la dernière touche, ou depuis l'allumage de l'écran s'il n'y en a pas eu depuis ;
-     * null seulement si les touches ne sont pas observables.
+     * Secondes depuis la dernière touche (ou le dernier toucher), ou depuis l'allumage de l'écran
+     * s'il n'y en a pas eu depuis ; null seulement si les touches ne sont pas observables.
      */
     fun idleSeconds(now: Long): Int? {
-        if (!capabilities.keys) return null
+        if (!keysObservable) return null
         val since = idleSince ?: return null
         return ((now - since) / 1000).coerceAtLeast(0).toInt()
     }
@@ -138,7 +166,7 @@ class PresenceTracker(
         dreaming = dreaming,
         wokeBy = ownership.wokeBy,
         humanTookOver = ownership.humanTookOver,
-        capabilities = if (sleepFailed) capabilities.copy(sleep = false) else capabilities,
+        capabilities = effectiveCapabilities.let { if (sleepFailed) it.copy(sleep = false) else it },
         lastSleep = lastSleep,
     )
 

@@ -132,6 +132,10 @@ fun OverlayPanelView(state: AppState) {
         // Ordre refusé, Jeedom injoignable : sans ce message, un interrupteur revenu à son état
         // d'avant ne disait pas pourquoi.
         state.notice?.let { PanelLine(it, Color.White.copy(alpha = 0.08f), maxLines = 1, icon = "mdi:alert-circle-outline", iconColor = ErrorRed) }
+        // Jeedom injoignable depuis plus de 2 min : une ligne discrète, sans action.
+        state.unreachableMinutes?.let {
+            PanelLine(unreachableText(it), Color.White.copy(alpha = 0.08f), maxLines = 1, icon = "mdi:lan-disconnect", iconColor = ErrorRed)
+        }
         val page = state.currentPage
         val adjust = state.adjust
         val adjustTile = state.adjustTile
@@ -170,7 +174,10 @@ fun OverlayPanelView(state: AppState) {
 fun OverlayBoardView(state: AppState) {
     if (state.overlay !is Overlay.Panel) return
     val page = state.currentPage?.takeIf { it.isBoard } ?: return
-    BoardView(page, state, inOverlay = true)
+    Box(Modifier.fillMaxSize()) {
+        BoardView(page, state, inOverlay = true)
+        state.unreachableMinutes?.let { UnreachableBanner(it, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) }
+    }
 }
 
 /** Haut arrondi du panneau ; le bas touche le bord de l'écran. */

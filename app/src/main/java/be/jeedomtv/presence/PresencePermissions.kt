@@ -1,5 +1,6 @@
 package be.jeedomtv.presence
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
@@ -13,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import be.jeedomtv.ColorKeyService
 import be.jeedomtv.model.Capabilities
 import be.jeedomtv.model.PermissionStatus
+import be.jeedomtv.view.isTouchOnly
 
 /**
  * Permissions accordées par adb (script tools/setup-tv.sh), relues telles quelles : un signal
@@ -82,6 +84,19 @@ object PresencePermissions {
     /** Allumer l'écran : démarrer une activité depuis l'arrière-plan, et TURN_SCREEN_ON là où il existe. */
     fun canWake(context: Context): Boolean = overlayGranted(context) && turnScreenOnGranted(context) != false
 
+    /**
+     * Position (`ACCESS_FINE_LOCATION`, accordée par adb, jamais demandée par un dialogue) ; une TV
+     * ne l'a jamais. Sans fournisseur de position (ni GPS ni réseau), pas de position non plus.
+     */
+    fun locationGranted(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Position utilisable : permission accordée sur un écran tactile seul. Une TV qui aurait reçu
+     * la permission par erreur ne signale jamais sa position (ni relevés, ni type « position »).
+     */
+    fun locationUsable(context: Context): Boolean = locationAllowed(locationGranted(context), context.isTouchOnly())
+
     fun capabilities(context: Context): Capabilities {
         val accessibility = accessibilityConnected(context)
         return Capabilities(
@@ -90,6 +105,8 @@ object PresencePermissions {
             media = notificationListenerGranted(context),
             wake = canWake(context),
             sleep = canSleep(context),
+            touch = context.isTouchOnly(),
+            location = locationUsable(context),
         )
     }
 
@@ -103,6 +120,10 @@ object PresencePermissions {
         PermissionStatus(ADMIN_LABEL, adminActive(context)),
         PermissionStatus("Fonction android.software.device_admin du téléviseur", deviceAdminSupported(context)),
         PermissionStatus("Exemption d'économie d'énergie", batteryExempt(context)),
+    ) + listOfNotNull(
+        // Écran de voiture seulement : sur une TV, la liste ne change pas.
+        PermissionStatus("Position (ACCESS_FINE_LOCATION)", locationGranted(context))
+            .takeIf { context.isTouchOnly() || locationGranted(context) },
     )
 
     private fun opAllowed(context: Context, op: String): Boolean {
@@ -116,3 +137,6 @@ object PresencePermissions {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 }
+
+/** [PresencePermissions.locationUsable], sans dépendance Android. */
+internal fun locationAllowed(granted: Boolean, touchOnly: Boolean): Boolean = granted && touchOnly

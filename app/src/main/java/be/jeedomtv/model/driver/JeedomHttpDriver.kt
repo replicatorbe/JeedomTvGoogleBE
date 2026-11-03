@@ -36,6 +36,7 @@ import be.jeedomtv.model.TrainStatus
 import be.jeedomtv.model.WeatherHour
 import be.jeedomtv.model.TvCommand
 import be.jeedomtv.model.TvState
+import be.jeedomtv.model.LocationReport
 import be.jeedomtv.model.VideoUrl
 import be.jeedomtv.model.parseColor
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -149,6 +150,8 @@ class JeedomHttpDriver internal constructor(
             // null explicite : « hors écran des pages ».
             put("page", state.page?.let { JsonPrimitive(it) } ?: JsonNull)
             state.appVersion?.let { put("appVersion", it) }
+            // Position : seulement avec la permission (champ absent sur une TV) ; null = perdue.
+            state.location?.let { put("location", locationJson(it, state.locationAgeSeconds)) }
             // Présence humaine et allumage : seulement quand l'application les mesure.
             state.presence?.let { p ->
                 put("inUse", p.inUse)
@@ -164,6 +167,11 @@ class JeedomHttpDriver internal constructor(
                     put("media", p.capabilities.media)
                     put("wake", p.capabilities.wake)
                     put("sleep", p.capabilities.sleep)
+                    // Écran tactile et position : absents sur une TV (l'état d'une TV ne change pas).
+                    if (p.capabilities.touch || p.capabilities.location) {
+                        put("touch", p.capabilities.touch)
+                        put("location", p.capabilities.location)
+                    }
                 })
                 p.lastSleep?.let { last ->
                     put("lastSleep", buildJsonObject {
@@ -174,6 +182,24 @@ class JeedomHttpDriver internal constructor(
             }
         }
         post("state", body)
+    }
+
+    /** `location` de l'état : relevé (degrés, mètres, m/s, âge en s), ou null si la position est perdue. */
+    private fun locationJson(report: LocationReport, ageSeconds: Int?): JsonElement = when (report) {
+        LocationReport.Lost -> JsonNull
+        is LocationReport.At -> buildJsonObject {
+            val fix = report.fix
+            put("lat", round(fix.lat, 6))
+            put("lon", round(fix.lon, 6))
+            put("accuracy", fix.accuracyM?.let { JsonPrimitive(it.roundToInt()) } ?: JsonNull)
+            put("speed", fix.speedMs?.let { JsonPrimitive(round(it.toDouble(), 1)) } ?: JsonNull)
+            put("ageSeconds", ageSeconds ?: 0)
+        }
+    }
+
+    private fun round(value: Double, decimals: Int): Double {
+        val factor = Math.pow(10.0, decimals.toDouble())
+        return Math.round(value * factor) / factor
     }
 
     override suspend fun answer(ask: String, answer: String) {

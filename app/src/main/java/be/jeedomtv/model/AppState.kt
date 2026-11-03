@@ -207,6 +207,16 @@ data class AppState(
     val permissions: List<PermissionStatus> = emptyList(),
     /** Lanceurs et écrans de veille ignorés au premier plan (configurables). */
     val ignoredPackages: Set<String> = emptySet(),
+    /**
+     * Dernière position décidée pour Jeedom (`state.location`) ; null : champ absent (pas de
+     * permission, aucun relevé encore). Une TV n'en a jamais.
+     */
+    val location: LocationReport? = null,
+    /**
+     * Jeedom injoignable (erreurs réseau ou délais dépassés, pas une clé refusée) depuis ce nombre
+     * de minutes, au-delà de 2 : bandeau discret « Jeedom injoignable depuis N min ». null sinon.
+     */
+    val unreachableMinutes: Int? = null,
 ) {
     val currentPage: Page?
         get() = pages.getOrNull(pageIndex)
@@ -233,6 +243,9 @@ data class AppState(
                 screenOn = screenOn,
                 page = if (screen == Screen.Pages || panel) currentPage?.id else null,
                 presence = presence,
+                // Pas d'envoi de la position écran éteint (le champ absent la laisse inchangée) ; un
+                // relevé de plus de 2 min est retiré à l'envoi (LocationPolicy.sendable, âge à l'envoi).
+                location = location?.takeIf { screenOn },
             )
         }
 

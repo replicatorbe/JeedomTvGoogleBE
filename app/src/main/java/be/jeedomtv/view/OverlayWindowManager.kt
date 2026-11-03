@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
@@ -202,7 +203,7 @@ class OverlayWindowManager(
                 gravity = Gravity.BOTTOM
             }
         }
-        val root = OverlayRoot(context, onKey = keys::dispatch).apply {
+        val root = OverlayRoot(context, onKey = keys::dispatch, onTouchDown = controller::onTouchObserved).apply {
             isFocusable = true
             isFocusableInTouchMode = true
         }
@@ -279,7 +280,7 @@ class OverlayWindowManager(
             height = WindowManager.LayoutParams.WRAP_CONTENT
             gravity = Gravity.BOTTOM
         }
-        val root = OverlayRoot(context, onKey = keys::dispatch).apply {
+        val root = OverlayRoot(context, onKey = keys::dispatch, onTouchDown = controller::onTouchObserved).apply {
             isFocusable = true
             isFocusableInTouchMode = true
         }
@@ -297,7 +298,7 @@ class OverlayWindowManager(
             height = WindowManager.LayoutParams.MATCH_PARENT
             ignoreSystemInsets()
         }
-        val root = OverlayRoot(context, onKey = keys::dispatch).apply {
+        val root = OverlayRoot(context, onKey = keys::dispatch, onTouchDown = controller::onTouchObserved).apply {
             isFocusable = true
             isFocusableInTouchMode = true
         }
@@ -402,14 +403,23 @@ class OverlayWindowManager(
     }
 }
 
-/** Vue racine d'une superposition : intercepte les touches avant Compose (panneau, question). */
+/**
+ * Vue racine d'une superposition : intercepte les touches avant Compose (panneau, question), et
+ * signale chaque toucher reçu par la fenêtre ([onTouchDown], présence) sans le consommer.
+ */
 internal class OverlayRoot(
     context: Context,
     private val onKey: ((KeyEvent) -> Boolean)?,
+    private val onTouchDown: () -> Unit = {},
 ) : FrameLayout(context) {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (onKey?.invoke(event) == true) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouchDown()
+        return super.dispatchTouchEvent(event)
     }
 }
 

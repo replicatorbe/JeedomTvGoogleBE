@@ -18,6 +18,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import be.jeedomtv.presence.LocationMonitor
+import be.jeedomtv.presence.PresencePermissions
 
 /**
  * Service au premier plan : garde le processus (et donc la boucle des changements du contrôleur)
@@ -30,9 +32,14 @@ class JeedomTvService : Service() {
     /** Entrée et sortie de veille : l'état de l'écran est signalé, et au rallumage la boucle repart. */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            app.controller.onScreenChanged(intent.action == Intent.ACTION_SCREEN_ON)
+            val on = intent.action == Intent.ACTION_SCREEN_ON
+            app.controller.onScreenChanged(on)
+            location?.onScreen(on)
         }
     }
+
+    /** Position (écran de voiture) ; ne s'enregistre jamais sur une TV, même avec la permission. */
+    private var location: LocationMonitor? = null
 
     /**
      * Retour du réseau après une coupure, ou nouveau réseau par défaut (autre point d'accès Wi-Fi,
@@ -68,7 +75,14 @@ class JeedomTvService : Service() {
     override fun onCreate() {
         super.onCreate()
         promoteToForeground()
-        app.controller.onScreenChanged(getSystemService(PowerManager::class.java).isInteractive)
+        val interactive = getSystemService(PowerManager::class.java).isInteractive
+        app.controller.onScreenChanged(interactive)
+        location = LocationMonitor(this, app.controller).also {
+            it.setEnabled(app.controller.locationEnabled)
+            it.onScreen(interactive)
+        }
+        // Permission accordée (ou retirée) pendant que l'application tourne : relevés lancés ou arrêtés.
+        app.controller.onLocationEnabledChanged = { enabled -> location?.setEnabled(enabled) }
         // Diffusions du système seulement : le récepteur n'a pas à être joignable par d'autres applications.
         ContextCompat.registerReceiver(
             this,
@@ -93,20 +107,41 @@ class JeedomTvService : Service() {
     }
 
     private fun promoteToForeground() {
+        // Type « position » seulement avec la permission (écran de voiture) : sans elle, Android 14
+        // refuserait le premier plan. Une TV garde exactement le type d'avant.
+        val withLocation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PresencePermissions.locationUsable(this)
+        val locationType = if (withLocation) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or locationType
         } else {
-            0
+            locationType
         }
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
-        } catch (e: IllegalStateException) {
-            // Android 12+ : premier plan refusé à ce moment ; le processus continue sans lui.
-            Log.w(TAG, "premier plan refusé", e)
-        }
+        if (startForegroundQuietly(type)) return
+        // Type « position » refusé (Android 14+ : SecurityException, ou ForegroundServiceTypeException,
+        // une IllegalStateException, au démarrage en arrière-plan) : sans lui, comme une TV, pour ne
+        // jamais rester sans premier plan. Une TV (sans type « position ») ne réessaie pas.
+        val retry = foregroundRetryType(type, locationType) ?: return
+        Log.w(TAG, "premier plan avec la position refusé : nouvel essai sans elle")
+        startForegroundQuietly(retry)
+    }
+
+    /** Premier plan demandé ; false s'il est refusé (le processus continue sans lui). */
+    private fun startForegroundQuietly(type: Int): Boolean = try {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
+        true
+    } catch (e: IllegalStateException) {
+        // Android 12+ : premier plan refusé à ce moment.
+        Log.w(TAG, "premier plan refusé", e)
+        false
+    } catch (e: SecurityException) {
+        Log.w(TAG, "premier plan refusé (permission)", e)
+        false
     }
 
     override fun onDestroy() {
+        app.controller.onLocationEnabledChanged = null
+        location?.stop()
+        location = null
         unregisterReceiver(screenReceiver)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         super.onDestroy()
@@ -148,3 +183,10 @@ class JeedomTvService : Service() {
         }
     }
 }
+
+/**
+ * Type du nouvel essai de premier plan après un refus : [type] sans le type « position », ou null
+ * s'il n'y en avait pas (une TV : le même refus se répéterait).
+ */
+internal fun foregroundRetryType(type: Int, locationType: Int): Int? =
+    if (locationType == 0) null else type and locationType.inv()

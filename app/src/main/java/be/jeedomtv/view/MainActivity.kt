@@ -1,10 +1,12 @@
 package be.jeedomtv.view
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) debugConfigFromIntent(intent)?.let { controller.submitSetup(it) }
 
         observeExitRequests()
+        excludeFromRecentsIfTouchOnly()
 
         setContent {
             JeedomTvTheme {
@@ -69,6 +72,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Application au premier plan : le moment où TCL autorise le service au premier plan.
         JeedomTvService.start(this)
+        // Une tâche recréée (ouverture par Jeedom, depuis l'arrière-plan) sort aussi des récentes.
+        excludeFromRecentsIfTouchOnly()
         resumed = true
         // Avant Android 10, pas de notion d'activité « au sommet » : reprise = visible.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) topResumed = true
@@ -106,12 +111,36 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Tout toucher de l'écran, avant Compose (tuile, onglet, fond, glissé) : il compte pour la
+     * présence comme une touche de la télécommande. Jamais consommé ici.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) controller.onTouchObserved()
+        return super.dispatchTouchEvent(event)
+    }
+
+    /**
      * Appui tactile. Un bouton « Fermer » que le contrôleur ne traite pas (tableau des trains de
      * la première page) : comportement par défaut de Retour, comme pour la touche.
      */
     private fun onTouch(touch: TouchCommand) {
         if (!controller.onTouch(touch) && touch == TouchCommand.Key(RemoteCommand.Back)) {
             onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
+    /**
+     * Écran tactile seul (boîtier de voiture) : nos tâches sortent des applications récentes. Un
+     * glissement dans les récentes y force l'arrêt de l'application, et le démarrage automatique
+     * avec lui. Sur une TV, rien ne change (voir [excludesFromRecents]).
+     */
+    private fun excludeFromRecentsIfTouchOnly() {
+        if (!excludesFromRecents()) return
+        try {
+            getSystemService(ActivityManager::class.java)?.appTasks?.forEach { it.setExcludeFromRecents(true) }
+        } catch (e: RuntimeException) {
+            // Tâche disparue entre-temps : rien à retirer.
+            Log.w(TAG, "retrait des récentes impossible", e)
         }
     }
 

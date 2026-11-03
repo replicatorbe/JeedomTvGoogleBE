@@ -49,17 +49,48 @@ import kotlinx.coroutines.delay
 /** Pause avant une nouvelle tentative après une erreur de lecture. */
 private const val RETRY_DELAY_MS = 5_000L
 
-/** Tentatives au plus : au-delà, l'image de repli reste (la TV n'a que deux décodeurs). */
+/**
+ * Tentatives au plus (erreurs de lecture seulement) : au-delà, l'image de repli reste (la TV n'a
+ * que deux décodeurs).
+ */
 private const val MAX_ATTEMPTS = 3
 
+/**
+ * Sans première image au bout de ce délai, « Vidéo indisponible » s'affiche (une caméra RTSP
+ * injoignable peut laisser la connexion en attente plusieurs minutes), mais le lecteur continue :
+ * un flux lent à démarrer (HLS par ffmpeg, RTSP à images clés espacées, 4G) finit par jouer, et
+ * le mot disparaît à la première image. Ce délai ne compte pas comme une tentative échouée.
+ */
+internal const val VIDEO_START_TIMEOUT_MS = 8_000L
+
 /** [Reconnecting] : le flux a joué puis s'est figé (mise en mémoire tampon) ; la dernière image reste. */
-private enum class VideoStatus { Connecting, Playing, Reconnecting, Failed }
+internal enum class VideoStatus { Connecting, Playing, Reconnecting, Failed }
+
+/**
+ * « Vidéo indisponible » (déjà affiché ou non) après [VIDEO_START_TIMEOUT_MS] sans première image :
+ * affiché si la tentative se connecte encore. Le lecteur n'est pas arrêté pour autant.
+ */
+internal fun unavailableAfterStartTimeout(status: VideoStatus, unavailable: Boolean): Boolean =
+    unavailable || status == VideoStatus.Connecting
+
+/** « Vidéo indisponible » selon l'état du lecteur : affiché en erreur, retiré à la première image. */
+internal fun unavailableOnStatus(status: VideoStatus, unavailable: Boolean): Boolean = when (status) {
+    VideoStatus.Failed -> true
+    VideoStatus.Playing -> false
+    VideoStatus.Connecting, VideoStatus.Reconnecting -> unavailable
+}
+
+/** Seule une erreur de lecture est une tentative échouée (nouvelle tentative, au plus [MAX_ATTEMPTS]). */
+internal fun countsAsFailedAttempt(status: VideoStatus): Boolean = status == VideoStatus.Failed
 
 /**
  * Vidéo en direct (caméra RTSP, flux HLS), sans le son, pour un bandeau ou une question.
  *
  * - [placeholder] (photo jointe) s'affiche en attendant la première image, et en repli si le
  *   flux ne vient pas ; sans elle, un fond noir et un mot d'attente.
+ * - Flux en erreur, ou sans image au bout de [VIDEO_START_TIMEOUT_MS] : « Vidéo indisponible »
+ *   à la place de la vidéo (petite pilule sur la photo de repli), jusqu'à la première image ; seules
+ *   les erreurs de lecture relancent le lecteur.
  * - Un seul lecteur, libéré dès que le composable disparaît (bandeau fermé, réponse envoyée) ou
  *   que l'écran passe en arrière-plan : le décodeur matériel est rendu aussitôt.
  * - L'URL n'est jamais écrite dans les journaux (identifiants des caméras).
@@ -84,8 +115,11 @@ fun LiveVideo(
         var attempt by remember(video) { mutableIntStateOf(0) }
         var status by remember(video) { mutableStateOf(VideoStatus.Connecting) }
 
+        // Une tentative a échoué, ou se fait attendre : « Vidéo indisponible » jusqu'à la première image.
+        var unavailable by remember(video) { mutableStateOf(false) }
+
         val player: ExoPlayer? = remember(video, started, attempt) {
-            if (started && attempt < MAX_ATTEMPTS) createLivePlayer(context, video) else null
+            if (started && attempt < MAX_ATTEMPTS) createLivePlayerOrNull(context, video) else null
         }
 
         DisposableEffect(player) {
@@ -117,14 +151,24 @@ fun LiveVideo(
             player.addListener(listener)
             onDispose {
                 player.removeListener(listener)
-                player.release()
+                releaseQuietly(player)
             }
         }
 
-        // Nouvelle tentative après une erreur, quelques fois seulement ; le lecteur en erreur est
-        // libéré par la recréation (clé `attempt`).
+        // Pas de première image à temps : « Vidéo indisponible », mais le lecteur continue de se connecter.
+        LaunchedEffect(player) {
+            if (player == null) return@LaunchedEffect
+            delay(VIDEO_START_TIMEOUT_MS)
+            unavailable = unavailableAfterStartTimeout(status, unavailable)
+        }
+        LaunchedEffect(status) {
+            unavailable = unavailableOnStatus(status, unavailable)
+        }
+
+        // Nouvelle tentative après une erreur de lecture, quelques fois seulement ; le lecteur en
+        // erreur est libéré par la recréation (clé `attempt`).
         LaunchedEffect(status, player) {
-            if (status == VideoStatus.Failed && player != null) {
+            if (countsAsFailedAttempt(status) && player != null) {
                 delay(RETRY_DELAY_MS)
                 attempt++
             }
@@ -156,17 +200,62 @@ fun LiveVideo(
             )
         }
         if (!playing && !reconnecting) {
+            val failed = videoUnavailable(unavailable, status == VideoStatus.Failed, player == null)
             if (placeholder != null) {
                 Image(placeholder, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                // Sur la photo de repli : une petite pilule, la photo reste lisible.
+                if (failed) UnavailablePill(Modifier.align(Alignment.TopStart).padding(10.dp))
             } else {
-                val failed = status == VideoStatus.Failed || player == null
                 if (waiting != null) {
                     waiting(failed)
                 } else {
-                    Text(if (failed) "Vidéo indisponible" else "Connexion…", color = JeedomTvColors.TextMuted, fontSize = 16.sp)
+                    Text(if (failed) VIDEO_UNAVAILABLE else "Connexion…", color = JeedomTvColors.TextMuted, fontSize = 16.sp)
                 }
             }
         }
+    }
+}
+
+internal const val VIDEO_UNAVAILABLE = "Vidéo indisponible"
+
+/**
+ * « Vidéo indisponible » à la place de la vidéo : une tentative a échoué ou se fait attendre (délai
+ * de [VIDEO_START_TIMEOUT_MS]), la tentative en cours est en erreur, ou il n'y a plus de lecteur
+ * (tentatives épuisées, lecteur impossible à créer).
+ */
+internal fun videoUnavailable(alreadyFailed: Boolean, failedNow: Boolean, noPlayer: Boolean): Boolean =
+    alreadyFailed || failedNow || noPlayer
+
+/** Petite pilule « Vidéo indisponible », comme « Reconnexion… ». */
+@Composable
+private fun UnavailablePill(modifier: Modifier = Modifier) {
+    Text(
+        VIDEO_UNAVAILABLE,
+        color = Color.White,
+        fontSize = 13.sp,
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
+}
+
+/**
+ * Lecteur, ou null s'il ne peut pas être créé (décodeur absent, flux refusé d'emblée) : la carte
+ * s'affiche quand même, avec « Vidéo indisponible ». Le message d'erreur n'est pas journalisé (URL).
+ */
+private fun createLivePlayerOrNull(context: Context, video: VideoUrl): ExoPlayer? = try {
+    createLivePlayer(context, video)
+} catch (e: RuntimeException) {
+    android.util.Log.w("JeedomTv", "lecteur vidéo impossible à créer (${e.javaClass.simpleName})")
+    null
+}
+
+/** Libère le lecteur sans jamais faire tomber la carte. */
+private fun releaseQuietly(player: ExoPlayer) {
+    try {
+        player.release()
+    } catch (e: RuntimeException) {
+        android.util.Log.w("JeedomTv", "lecteur vidéo mal libéré (${e.javaClass.simpleName})")
     }
 }
 

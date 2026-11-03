@@ -10,6 +10,8 @@ import be.jeedomtv.model.ColorKey
 import be.jeedomtv.model.FocusZone
 import be.jeedomtv.model.JeedomConfig
 import be.jeedomtv.model.Layout
+import be.jeedomtv.model.LocationFix
+import be.jeedomtv.model.LocationReport
 import be.jeedomtv.model.Overlay
 import be.jeedomtv.model.Page
 import be.jeedomtv.model.Capabilities
@@ -200,6 +202,18 @@ class AppController(
     /** `inUse` repasse à faux 10 min après la dernière touche : réévaluation à ce moment. */
     private var inUseTimer: Job? = null
 
+    /** Envoi de la position (`state.location`) ; null sans permission de localisation. */
+    private var locationPolicy: LocationPolicy? = null
+
+    /** Réévaluation régulière de la position (rappel immobile, position perdue). */
+    private var locationTicker: Job? = null
+
+    /** Depuis quand les appels à Jeedom échouent faute de réseau (bandeau « Jeedom injoignable »). */
+    private val unreachable = UnreachableTimer()
+
+    /** Met à jour les minutes du bandeau tant que Jeedom reste injoignable. */
+    private var unreachableTicker: Job? = null
+
     /** Ordres avec `wake` en attente de l'allumage effectif de l'écran. */
     private val ordersAfterWake = mutableListOf<TvCommand>()
 
@@ -388,6 +402,10 @@ class AppController(
      */
     fun onScreenChanged(on: Boolean) {
         presence.onScreen(on, elapsedMs())
+        locationPolicy?.onScreen(on, elapsedMs())
+        // Bandeau « Jeedom injoignable » : pas de compte pendant la veille, il repart au rallumage.
+        unreachable.onScreen(on)
+        refreshUnreachable()
         if (!on && sleepCheck != null) {
             sleepCheck?.cancel()
             sleepCheck = null
@@ -396,6 +414,7 @@ class AppController(
         }
         update { it.copy(screenOn = on) }
         refreshPresence()
+        if (on) evaluateLocation()
         if (on) runOrdersAfterWake()
         if (!on) {
             val current = state.value
@@ -436,7 +455,65 @@ class AppController(
         presenceEnabled = true
         presence.onCapabilities(capabilities)
         if (state.value.permissions != permissions) update { it.copy(permissions = permissions) }
+        setLocationEnabled(capabilities.location)
         refreshPresence()
+    }
+
+    // --- Position (écran de voiture) ---------------------------------------------------------
+
+    /**
+     * Suivi de la position actif (`capabilities.location` : permission accordée sur un écran tactile
+     * seul). Le service lance les relevés quand il passe à true, les arrête quand il repasse à false.
+     */
+    val locationEnabled: Boolean
+        get() = locationPolicy != null
+
+    /**
+     * Appelé à chaque changement de [locationEnabled] (thread principal) : une permission accordée
+     * par adb pendant que l'application tourne lance les relevés sans attendre un rallumage.
+     */
+    var onLocationEnabledChanged: ((Boolean) -> Unit)? = null
+
+    /**
+     * Permission de localisation constatée (ou retirée). Sans elle, rien n'est suivi et le champ
+     * `location` reste absent de l'état : une TV ne l'envoie jamais.
+     */
+    private fun setLocationEnabled(enabled: Boolean) {
+        if (enabled == (locationPolicy != null)) return
+        locationTicker?.cancel()
+        locationTicker = null
+        if (!enabled) {
+            locationPolicy = null
+            if (state.value.location != null) update { it.copy(location = null) }
+            onLocationEnabledChanged?.invoke(false)
+            return
+        }
+        val policy = LocationPolicy(startedAt = elapsedMs())
+        policy.onScreen(state.value.screenOn, elapsedMs())
+        locationPolicy = policy
+        locationTicker = scope.launch {
+            while (true) {
+                delay(LOCATION_TICK_MS)
+                evaluateLocation()
+            }
+        }
+        onLocationEnabledChanged?.invoke(true)
+    }
+
+    /** Nouveau relevé de position (GPS ou réseau), sur le thread principal. */
+    fun onLocationFix(fix: LocationFix) {
+        val policy = locationPolicy ?: return
+        policy.onFix(fix)
+        evaluateLocation()
+    }
+
+    /** Applique la règle d'envoi : la position décidée part dans l'état (même inchangée, pour le rappel). */
+    private fun evaluateLocation() {
+        val policy = locationPolicy ?: return
+        val now = elapsedMs()
+        val report = policy.decide(now) ?: return
+        policy.onSent(report, now)
+        if (state.value.location == report) resendState() else update { it.copy(location = report) }
     }
 
     /** Liste enregistrée des lanceurs ignorés, sinon celle par défaut. */
@@ -483,6 +560,23 @@ class AppController(
         if (!state.value.screenOn) return
         val now = elapsedMs()
         presence.onKey(now)
+        onHumanInput(now)
+    }
+
+    /**
+     * Un toucher de l'écran dans l'application (activité, panneau ou question en superposition),
+     * observé avant tout traitement : il compte comme une touche de la télécommande (contrat,
+     * « Toucher = présence »), avec la même règle d'envoi.
+     */
+    fun onTouchObserved() {
+        if (!state.value.screenOn) return
+        val now = elapsedMs()
+        presence.onTouch(now)
+        onHumanInput(now)
+    }
+
+    /** Touche ou toucher pris en compte : `inUse` réévalué 10 min après, état envoyé selon [KeyReportThrottle]. */
+    private fun onHumanInput(now: Long) {
         inUseTimer?.cancel()
         inUseTimer = scope.launch {
             delay(PresenceTracker.KEY_IN_USE_MS)
@@ -607,6 +701,7 @@ class AppController(
             } else {
                 // Jeedom injoignable au démarrage : la boucle réessaie et chargera les pages.
                 useDriver(newDriver, config)
+                jeedomCallFailed(e)
                 update { it.copy(screen = Screen.Pages, offline = true, error = null) }
                 startChangesLoop(reloadFirst = false, "démarrage hors ligne")
             }
@@ -676,6 +771,42 @@ class AppController(
         }
     }
 
+    /** Jeedom a répondu (succès, ou erreur HTTP) : le bandeau « Jeedom injoignable » disparaît. */
+    private fun jeedomAnswered() {
+        unreachable.onAnswered()
+        unreachableTicker?.cancel()
+        unreachableTicker = null
+        if (state.value.unreachableMinutes != null) update { it.copy(unreachableMinutes = null) }
+    }
+
+    /**
+     * Un appel a échoué. Erreur réseau ou délai dépassé : le compte du bandeau commence (ou
+     * continue). Toute autre erreur (clé refusée, HTTP 4xx/5xx) prouve que Jeedom répond.
+     */
+    private fun jeedomCallFailed(e: Exception) {
+        if (!isNetworkFailure(e)) {
+            jeedomAnswered()
+            return
+        }
+        unreachable.onNetworkFailure(elapsedMs())
+        if (unreachableTicker?.isActive == true) return
+        refreshUnreachable()
+    }
+
+    /** Minutes du bandeau mises à jour aussitôt, puis à chaque changement (minute suivante). */
+    private fun refreshUnreachable() {
+        unreachableTicker?.cancel()
+        unreachableTicker = scope.launch {
+            while (true) {
+                val now = elapsedMs()
+                val minutes = unreachable.minutes(now)
+                if (state.value.unreachableMinutes != minutes) update { it.copy(unreachableMinutes = minutes) }
+                delay(unreachable.nextChangeInMs(now) ?: break)
+            }
+            unreachableTicker = null
+        }
+    }
+
     private fun setJeedomReachable(reachable: Boolean) {
         if (state.value.jeedomReachable != reachable) update { it.copy(jeedomReachable = reachable) }
     }
@@ -718,6 +849,7 @@ class AppController(
                 failures = 0
                 authFailures = 0
                 update { it.copy(offline = false) }
+                jeedomAnswered()
                 // Jeedom répond : la barre reprend aussitôt son aspect normal.
                 setJeedomReachable(true)
                 armReachWatchdog()
@@ -751,6 +883,7 @@ class AppController(
             } catch (e: Exception) {
                 // Boucle annulée pendant l'appel (réveil, nouvelle configuration) : pas de faux « hors ligne ».
                 currentCoroutineContext().ensureActive()
+                jeedomCallFailed(e)
                 authFailures = if (e is AuthenticationException) authFailures + 1 else 0
                 // Une clé refusée une seule fois peut venir d'un Jeedom qui redémarre : on réessaie
                 // d'abord, pour ne pas remplacer le tableau affiché par le formulaire.
@@ -1624,10 +1757,12 @@ class AppController(
         scope.launch {
             val status = try {
                 target.answer(question.ask, answer)
+                jeedomAnswered()
                 QuestionStatus.Sent(answer)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: JeedomException) {
+                jeedomCallFailed(e)
                 // 409 : question à plusieurs TV déjà répondue ailleurs (ton neutre, pas une erreur).
                 if (e.httpCode == 409) QuestionStatus.AlreadyAnswered else QuestionStatus.Failed(
                     when (e.httpCode) {
@@ -1730,10 +1865,22 @@ class AppController(
                 val now = elapsedMs()
                 val tvState = state.value.tvState
                 if (tvState.presence != null) keyThrottle.onSent(now)
-                target.state(tvState.copy(appVersion = appVersion, idleSeconds = presence.idleSeconds(now)))
+                // Un relevé de plus de 2 min ne part jamais (contrat) : champ absent, position inchangée.
+                val location = LocationPolicy.sendable(tvState.location, now)
+                val fix = (location as? LocationReport.At)?.fix
+                target.state(
+                    tvState.copy(
+                        appVersion = appVersion,
+                        idleSeconds = presence.idleSeconds(now),
+                        location = location,
+                        locationAgeSeconds = fix?.let { ((now - it.atMs) / 1000).coerceAtLeast(0).toInt() },
+                    )
+                )
+                jeedomAnswered()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                jeedomCallFailed(e)
                 // Jeedom l'aura au prochain changement ou à la prochaine reconnexion.
             }
         }
@@ -2040,12 +2187,14 @@ class AppController(
         scope.launch {
             try {
                 val newValue = target.exec(tile.id, action, value, choice)
+                jeedomAnswered()
                 if (newValue != null && stampOf(tile.id) == sentStamp) applyChanges(listOf(TileChange(tile.id, newValue)))
                 // Jeedom a accepté l'ordre : coche brève (scène et bouton ont déjà leur éclair).
                 if (action != TileAction.Run && action != TileAction.Press) markConfirmed(tile.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                jeedomCallFailed(e)
                 if (rollback != null && stampOf(tile.id) == sentStamp) applyChanges(listOf(rollback))
                 showNotice(errorText(e))
                 // Tuile inconnue : les pages ont changé dans Jeedom sans qu'on le sache encore.
@@ -2156,6 +2305,9 @@ class AppController(
         /** Sans aucune réponse de `changes` pendant ce temps, Jeedom passe pour injoignable. */
         const val UNREACHABLE_AFTER_MS = 60_000L
 
+        /** Réévaluation de la position : l'intervalle minimal entre deux envois. */
+        const val LOCATION_TICK_MS = 15_000L
+
         /** Clés refusées d'affilée avant le retour au formulaire (la première peut être passagère). */
         const val AUTH_FAILURES_BEFORE_SETUP = 2
 
@@ -2193,6 +2345,13 @@ class AppController(
 }
 
 // --- Fonctions pures sur l'état (testables sans contrôleur) -------------------------------------
+
+/**
+ * Erreur réseau ou délai dépassé (Jeedom n'a pas répondu), par opposition à une réponse d'erreur
+ * de Jeedom (clé refusée, HTTP 4xx/5xx, réponse illisible) : voir le pilote, `networkError`.
+ */
+internal fun isNetworkFailure(e: Exception): Boolean =
+    e is JeedomException && e.httpCode == null && e.cause is java.io.IOException
 
 /** Pause avant le nouvel essai n° [failures] + 1 : 3 s, puis le double à chaque échec, 30 s au plus. */
 internal fun retryDelayMs(failures: Int): Long =

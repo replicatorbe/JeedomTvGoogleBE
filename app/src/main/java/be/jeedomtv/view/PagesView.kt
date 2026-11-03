@@ -81,7 +81,10 @@ internal val CompactMinTileHeight = 92.dp
 fun PagesView(state: AppState) {
     // Tableau des trains : écran plein, sans onglets ni tuiles.
     state.currentPage?.takeIf { it.isBoard }?.let { page ->
-        BoardView(page, state)
+        Box(Modifier.fillMaxSize()) {
+            BoardView(page, state)
+            state.unreachableMinutes?.let { UnreachableBanner(it, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) }
+        }
         return
     }
     Box(Modifier.fillMaxSize()) {
@@ -134,6 +137,30 @@ fun PagesView(state: AppState) {
         }
         state.confirm?.let { ConfirmDialog(it, Modifier.align(Alignment.Center)) }
         state.notice?.let { Notice(it, Modifier.align(Alignment.TopCenter).padding(top = 96.dp)) }
+        // Jeedom injoignable depuis plus de 2 min : discret, en bas, au-dessus du rappel des touches.
+        state.unreachableMinutes?.let { UnreachableBanner(it, Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)) }
+    }
+}
+
+/** « Jeedom injoignable depuis 3 min ». */
+internal fun unreachableText(minutes: Int): String = "Jeedom injoignable depuis $minutes min"
+
+/**
+ * Bandeau discret « Jeedom injoignable depuis N min » : ni focusable ni tactile (aucun modificateur
+ * d'entrée), il ne prend jamais le focus et laisse passer touches et touchers.
+ */
+@Composable
+internal fun UnreachableBanner(minutes: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(50))
+            .border(1.dp, JeedomTvColors.Error.copy(alpha = 0.6f), RoundedCornerShape(50))
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MdiIcon("mdi:lan-disconnect", JeedomTvColors.Error, 18.dp)
+        Text(unreachableText(minutes), color = Color.White, fontSize = 16.sp, maxLines = 1)
     }
 }
 

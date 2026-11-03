@@ -38,15 +38,36 @@ internal val LocalRemoteHints = staticCompositionLocalOf { true }
 fun showsRemoteHints(television: Boolean, leanback: Boolean, touchscreen: Boolean): Boolean =
     television || leanback || !touchscreen
 
-/** [showsRemoteHints] pour l'appareil : mode d'interface TV, leanback, écran tactile. */
-fun Context.showsRemoteHints(): Boolean {
+/** Applique [decide] à l'appareil : mode d'interface TV, leanback, écran tactile. */
+private fun <T> Context.onDevice(decide: (television: Boolean, leanback: Boolean, touchscreen: Boolean) -> T): T {
     val uiMode = getSystemService(UiModeManager::class.java)?.currentModeType
-    return showsRemoteHints(
-        television = uiMode == Configuration.UI_MODE_TYPE_TELEVISION,
-        leanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK),
-        touchscreen = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN),
+    return decide(
+        uiMode == Configuration.UI_MODE_TYPE_TELEVISION,
+        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK),
+        packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN),
     )
 }
+
+/** [showsRemoteHints] pour l'appareil. */
+fun Context.showsRemoteHints(): Boolean = onDevice(::showsRemoteHints)
+
+/**
+ * Écran tactile seul (boîtier de voiture) : ni TV, ni leanback, et un écran tactile. Même décision
+ * que les rappels de la télécommande (masqués exactement dans ce cas).
+ */
+fun isTouchOnly(television: Boolean, leanback: Boolean, touchscreen: Boolean): Boolean =
+    !showsRemoteHints(television, leanback, touchscreen)
+
+/** [isTouchOnly] pour l'appareil. */
+fun Context.isTouchOnly(): Boolean = onDevice(::isTouchOnly)
+
+/**
+ * Retirer l'application des applications récentes ? Seulement sur un écran tactile seul : sur le
+ * boîtier de voiture, un glissement dans les récentes force l'arrêt de l'application, et avec lui
+ * le démarrage automatique. Une TV garde son comportement.
+ */
+fun excludesFromRecents(television: Boolean, leanback: Boolean, touchscreen: Boolean): Boolean =
+    isTouchOnly(television, leanback, touchscreen)
 
 /** Fournit aux vues la destination des appuis et le choix des rappels de la télécommande. */
 @Composable
@@ -87,3 +108,6 @@ internal fun Modifier.onGaugeTouch(): Modifier = composed {
 
 /** Absorbe les appuis : le fond d'une boîte posée sur un voile tactile ne le traverse pas. */
 internal fun Modifier.absorbTouch(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+
+/** [excludesFromRecents] pour l'appareil. */
+fun Context.excludesFromRecents(): Boolean = onDevice(::excludesFromRecents)

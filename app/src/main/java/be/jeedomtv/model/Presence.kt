@@ -21,6 +21,13 @@ data class Capabilities(
     val wake: Boolean = false,
     /** Mettre l'écran en veille. */
     val sleep: Boolean = false,
+    /**
+     * Écran tactile seul (boîtier de voiture) : les touchers dans l'application sont observés.
+     * Toujours faux sur une TV.
+     */
+    val touch: Boolean = false,
+    /** Position connue (permission `ACCESS_FINE_LOCATION` accordée par adb) ; faux sur une TV. */
+    val location: Boolean = false,
 )
 
 /**

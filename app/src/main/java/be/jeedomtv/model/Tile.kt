@@ -205,6 +205,10 @@ data class TvState(
     val presence: PresenceReport? = null,
     /** Secondes depuis la dernière touche, calculées à l'envoi (avec [presence] seulement). */
     val idleSeconds: Int? = null,
+    /** Position (`location`) ; null : champ absent (pas de permission, ou aucun relevé encore). */
+    val location: LocationReport? = null,
+    /** Âge du relevé de [location], calculé à l'envoi. */
+    val locationAgeSeconds: Int? = null,
 )
 
 /** Réponse de `ping`. */
