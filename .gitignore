@@ -9,3 +9,15 @@ local.properties
 
 # Notes de travail privées
 /notes/
+
+# Méthode et outillage : locaux, non publiés
+/specs/
+/.specify/
+/.agent/
+
+# Serveur Home Assistant (Python)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
