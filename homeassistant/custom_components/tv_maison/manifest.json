@@ -5,10 +5,10 @@
   "config_flow": true,
   "after_dependencies": ["camera", "image", "weather"],
   "dependencies": [],
-  "documentation": "https://github.com/replicatorbe/JeedomTvGoogleBE",
+  "documentation": "https://github.com/replicatorbe/tv-maison",
   "integration_type": "device",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/replicatorbe/JeedomTvGoogleBE/issues",
+  "issue_tracker": "https://github.com/replicatorbe/tv-maison/issues",
   "requirements": [],
   "version": "0.4.1"
 }

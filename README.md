@@ -1,6 +1,6 @@
 # Jeedom TV, pour Jeedom et Home Assistant
 
-[![Android](https://github.com/replicatorbe/JeedomTvGoogleBE/actions/workflows/android.yml/badge.svg)](https://github.com/replicatorbe/JeedomTvGoogleBE/actions/workflows/android.yml)
+[![Android](https://github.com/replicatorbe/tv-maison/actions/workflows/android.yml/badge.svg)](https://github.com/replicatorbe/tv-maison/actions/workflows/android.yml)
 
 Application Android TV (Google TV) pour afficher et piloter la maison à la télécommande, sur le réseau local. Elle fonctionne avec **Jeedom** ou avec **Home Assistant** : l'application est la même, seules l'adresse et la clé changent.
 
