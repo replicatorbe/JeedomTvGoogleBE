@@ -1,0 +1,32 @@
+# Pages d'une TV. À copier dans <configuration>/tv_maison/, sous le nom de la TV : « TV salon » → tv_salon.yaml.
+# Après une modification : action « TV Maison : recharger les pages ».
+# Les noms d'entités de cet exemple sont fictifs.
+
+header: # bandeau en haut des pages, 6 éléments au plus
+  - {label: Dehors, icon: temperature, entity: sensor.exterieur}
+
+keys: # touches de couleur : red, green, yellow, blue
+  red: accueil
+  green: chauffage
+
+pages:
+  - id: accueil
+    name: Accueil
+    tiles:
+      - {id: lampe, type: switch, name: Lampe salon, icon: light, entity: input_boolean.lampe}
+      - {id: garage, type: switch, name: Porte de garage, icon: lock, entity: input_boolean.garage} # confirmation imposée
+      - {id: exterieur, type: info, name: Dehors, icon: temperature, entity: sensor.exterieur}
+      - {id: soiree, type: scene, name: Soirée, icon: scene, entity: script.soiree}
+      - id: tout_eteindre # sans entité : une action écrite à la main
+        type: button
+        name: Tout éteindre
+        icon: power
+        confirm: true
+        actions:
+          press: {action: input_boolean.turn_off, target: {entity_id: input_boolean.lampe}}
+
+  - id: chauffage
+    name: Chauffage
+    tiles:
+      - {id: consigne, type: slider, name: Consigne, icon: thermostat, entity: input_number.consigne, unit: "°C"}
+      - {id: mode, type: select, name: Mode, icon: fan, entity: input_select.mode}
