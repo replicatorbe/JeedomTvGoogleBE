@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "tv_maison"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 DATA_QUESTIONS = "tv_maison_questions"
 
 CONF_TOKEN = "token"

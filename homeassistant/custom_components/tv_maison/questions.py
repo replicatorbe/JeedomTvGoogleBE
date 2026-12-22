@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import hmac
 import secrets
-import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
 from .layout import ActionError
-from .orders import OrderError
+from .orders import OrderError, wall_clock
 
 MAX_ANSWERS = 20
 
@@ -53,7 +52,7 @@ class Question:
 class Questions:
     """Questions en cours pour toutes les TV. Une TV n'en porte qu'une : la nouvelle remplace l'ancienne."""
 
-    def __init__(self, now: Callable[[], float] = time.time) -> None:
+    def __init__(self, now: Callable[[], float] = wall_clock) -> None:
         self._now = now
         self._by_tv: dict[int, Question] = {}
 
@@ -69,6 +68,11 @@ class Questions:
             previous.targets.pop(tv_id, None)
             if not previous.targets:
                 previous.end("replaced")
+
+    def pending(self, tv_id: int) -> bool:
+        """Une question attend une réponse sur cette TV."""
+        question = self._by_tv.get(tv_id)
+        return question is not None and not question.ended and self._now() < question.deadline
 
     def answer(self, tv_id: int, token: Any, answer: Any) -> tuple[Question, str]:
         """Réponse venue d'une TV. Lève ActionError avec le code du contrat."""

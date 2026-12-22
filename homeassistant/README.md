@@ -10,7 +10,8 @@ L'application n'est pas modifiée : sur la TV, seules l'adresse et la clé compt
 |---|---|
 | Pages, commandes, valeurs en direct, état de la TV | fait, essayé avec l'application 0.14.0 sur émulateur |
 | Notifications, questions, images, vidéo, barre d'état | fait, essayé sur émulateur (la vidéo reste à essayer sur une vraie caméra) |
-| Présence, réveil, veille, trains et météo | à faire |
+| Présence, réveil, veille, infos de la maison | fait, essayé sur émulateur |
+| Trains et météo | à faire |
 | Reprise des pages depuis Jeedom, écran de voiture | à faire |
 
 Une TV parle à un seul serveur : ne basculez pas une TV qui utilise encore une fonction « à faire ».
@@ -89,6 +90,48 @@ la place). Seul `answered` porte un choix. Sur plusieurs TV, la première répon
   `entree: !secret flux_entree`. La TV lit le flux elle-même : elle reçoit donc l'adresse, identifiants compris.
 - Une image ou une vidéo indisponible n'empêche pas le message de partir ; la raison est au journal.
 
+## Présence et infos de la maison
+
+La TV mesure si une personne s'en sert (touches, lecture, application ouverte) et le dit à Home Assistant : « En usage »,
+« Reprise en main », « Lecture en cours », « Allumée par ». Ces mesures demandent les permissions accordées par
+`tools/setup-tv.sh`.
+
+**Règle d'or : la maison n'éteint que ce qu'elle a allumé, si personne n'y a touché et si aucune question n'attend.** Dans
+le doute, la TV reste allumée. Sans `info`, `wake` ou `sleep`, elle n'est jamais allumée ni éteinte.
+
+`tv_maison.info` confie une info à la TV, qui la montre au bon moment :
+
+```yaml
+- action: tv_maison.info
+  data:
+    tv: TV salon
+    title: Poubelles
+    message: Sortir le bac jaune
+    priority: important
+    duration: "00:30:00" # ou until: "21:00"
+```
+
+| Priorité | TV éteinte |
+|---|---|
+| `info` (par défaut) | attend qu'une personne allume la TV |
+| `important` | allume la TV si `wake_if` est vrai et hors heures calmes, sinon attend |
+| `urgent` | allume toujours la TV |
+
+- Sans `page`, l'info est une notification, rappelée dans la barre d'état jusqu'à sa fin. Avec `page`, la page s'affiche en
+  plein écran si la TV est libre, et devient un message discret si quelqu'un la regarde.
+- Une info renvoyée à l'identique est prolongée sans être réaffichée. Même `key` et autre texte : elle est remplacée.
+- `remove_info` retire une info avant sa fin. Après la dernière, une TV allumée pour elles retourne en veille.
+- `wake` allume l'écran. `sleep` applique la règle d'or ; `force: true` éteint sans condition.
+
+Réglages facultatifs, dans le fichier de la TV :
+
+```yaml
+presence:
+  power: remote.tv_salon # allume ou éteint la TV quand l'application ne le peut pas (veille profonde)
+  wake_if: "{{ is_state('group.famille', 'home') }}"
+  quiet: {from: "22:30", to: "07:00"}
+```
+
 ## Barre d'état
 
 Une petite barre reste affichée par-dessus les programmes. Elle se décrit dans le fichier de la TV, au bloc `status`
@@ -105,8 +148,10 @@ uv run --group test pytest
 uv run --group test ruff check .
 ```
 
-`layout.py`, `changes.py`, `orders.py`, `questions.py` et `status.py` contiennent les règles, sans Home Assistant ; `entities.py` traduit les entités ;
+`layout.py`, `changes.py`, `orders.py`, `questions.py`, `status.py`,
+`presence.py` et `infos.py` contiennent les règles, sans Home Assistant ; `entities.py` traduit les entités ;
 `television.py` gère une TV ; `server.py` répond à
-l'application ; `actions.py` porte les actions et `media.py` les images et vidéos.
+l'application ; `home.py` décide quand montrer, allumer et mettre en veille ;
+`actions.py` porte les actions et `media.py` les images et vidéos.
 
 Ce dossier reprend des règles du plugin `jeetvbe` et suit sa licence, AGPL-3.0.

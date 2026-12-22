@@ -338,7 +338,7 @@ def _tile(raw: Any, default_id: str, used: set[str], where: str) -> Tile:
 def parse_config(raw: Any) -> Config:
     """Configuration lue dans le fichier d'une TV. Lève ConfigError, en français."""
     root = mapping(raw or {}, "Fichier")
-    known_keys(root, {"pages", "header", "keys", "status", "broadcast"}, "Fichier")
+    known_keys(root, {"pages", "header", "keys", "status", "broadcast", "presence"}, "Fichier")
     broadcast = root.get("broadcast", True)
     if not isinstance(broadcast, bool):
         raise ConfigError("Fichier : « broadcast » vaut true ou false")

@@ -20,6 +20,11 @@ status: # barre permanente par-dessus les programmes ; à retirer si elle n'est 
       icon_color: "#FFA726"
       visible: "{{ is_state('input_boolean.garage', 'on') }}"
 
+presence: # facultatif : quand la maison peut allumer cette TV pour une info
+  quiet: {from: "22:30", to: "07:00"} # heures calmes : seule une info urgente allume la TV
+  # power: remote.tv_salon # appareil qui allume la TV en veille profonde
+  # wake_if: "{{ is_state('group.famille', 'home') }}"
+
 pages:
   - id: accueil
     name: Accueil

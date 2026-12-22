@@ -6,6 +6,15 @@
       },
       "visible": {
         "default": "mdi:television-guide"
+      },
+      "in_use": {
+        "default": "mdi:account-eye"
+      },
+      "human_took_over": {
+        "default": "mdi:hand-back-right"
+      },
+      "playing": {
+        "default": "mdi:play-circle"
       }
     },
     "sensor": {
@@ -14,6 +23,23 @@
       },
       "app_version": {
         "default": "mdi:tag"
+      },
+      "woke_by": {
+        "default": "mdi:power"
+      },
+      "foreground": {
+        "default": "mdi:application"
+      },
+      "active_infos": {
+        "default": "mdi:information"
+      }
+    },
+    "button": {
+      "wake": {
+        "default": "mdi:television"
+      },
+      "sleep_if_free": {
+        "default": "mdi:television-off"
       }
     }
   },
@@ -41,6 +67,18 @@
     },
     "remove_indicator": {
       "service": "mdi:tag-remove"
+    },
+    "info": {
+      "service": "mdi:information"
+    },
+    "remove_info": {
+      "service": "mdi:information-off"
+    },
+    "wake": {
+      "service": "mdi:television"
+    },
+    "sleep": {
+      "service": "mdi:television-off"
     }
   }
 }

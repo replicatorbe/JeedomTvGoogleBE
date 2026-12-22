@@ -1,6 +1,6 @@
 [project]
 name = "tv-maison"
-version = "0.2.0"
+version = "0.3.0"
 description = "Serveur Home Assistant pour l'application TV"
 requires-python = ">=3.14"
 license = { text = "AGPL-3.0-or-later" }

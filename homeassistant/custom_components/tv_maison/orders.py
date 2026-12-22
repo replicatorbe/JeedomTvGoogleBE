@@ -24,6 +24,11 @@ _SHORT_COLOR = re.compile(r"#([0-9A-F])([0-9A-F])([0-9A-F])")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 
+def wall_clock() -> float:
+    """Lue à chaque appel, et non liée à l'import : les tests peuvent figer l'heure."""
+    return time.time()
+
+
 class OrderError(ValueError):
     """Ordre impossible ; message affichable."""
 
@@ -72,7 +77,7 @@ def notify_order(data: dict[str, Any], image: str | None, video: str | None) -> 
 class OrderQueue:
     """File d'une TV. Un ordre part une seule fois, et jamais après son échéance."""
 
-    def __init__(self, now: Callable[[], float] = time.time) -> None:
+    def __init__(self, now: Callable[[], float] = wall_clock) -> None:
         self._now = now
         self._last_id = 0
         self._waiting: list[tuple[float, float | None, dict[str, Any]]] = []
@@ -120,7 +125,7 @@ def picture(content: bytes) -> Picture:
 class Pictures:
     """Images d'une TV, en mémoire, jusqu'à leur échéance."""
 
-    def __init__(self, now: Callable[[], float] = time.time) -> None:
+    def __init__(self, now: Callable[[], float] = wall_clock) -> None:
         self._now = now
         self._items: dict[str, tuple[float, Picture]] = {}
 

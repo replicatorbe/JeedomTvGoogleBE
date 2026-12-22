@@ -20,6 +20,9 @@ async def async_setup_entry(
             TvOnline(entry.entry_id, tv, "online"),
             TvReported(entry.entry_id, tv, "screen_on"),
             TvReported(entry.entry_id, tv, "visible"),
+            TvPresence(entry.entry_id, tv, "in_use"),
+            TvPresence(entry.entry_id, tv, "human_took_over"),
+            TvPresence(entry.entry_id, tv, "playing"),
         ]
     )
 
@@ -45,3 +48,17 @@ class TvReported(TvEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return self._tv.reported.get(self._fields[self._key])
+
+
+class TvPresence(TvEntity, BinarySensorEntity):
+    """Mesuré par la TV ; inconnu si la permission correspondante lui manque."""
+
+    _fields = {"in_use": "inUse", "human_took_over": "humanTookOver", "playing": "playing"}
+
+    @property
+    def available(self) -> bool:
+        return self._tv.online
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._tv.home.presence.get(self._fields[self._key])

@@ -38,6 +38,15 @@
       },
       "visible": {
         "name": "Application visible"
+      },
+      "in_use": {
+        "name": "En usage"
+      },
+      "human_took_over": {
+        "name": "Reprise en main"
+      },
+      "playing": {
+        "name": "Lecture en cours"
       }
     },
     "sensor": {
@@ -46,6 +55,27 @@
       },
       "app_version": {
         "name": "Version de l'application"
+      },
+      "woke_by": {
+        "name": "Allumée par",
+        "state": {
+          "home": "La maison",
+          "human": "Une personne"
+        }
+      },
+      "foreground": {
+        "name": "Application au premier plan"
+      },
+      "active_infos": {
+        "name": "Infos actives"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "Allumer l'écran"
+      },
+      "sleep_if_free": {
+        "name": "Mettre en veille si libre"
       }
     }
   },
@@ -235,6 +265,82 @@
           "description": "Identifiant."
         }
       }
+    },
+    "info": {
+      "name": "Montrer une info",
+      "description": "Confie une info : la TV la montre au bon moment, sans déranger qui la regarde.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil."
+        },
+        "title": {
+          "name": "Titre",
+          "description": "Titre."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message."
+        },
+        "priority": {
+          "name": "Priorité",
+          "description": "Urgente : allume toujours la TV. Importante : l'allume si c'est permis. Info : attend qu'elle soit allumée."
+        },
+        "page": {
+          "name": "Page",
+          "description": "Page à montrer ; vide : une notification."
+        },
+        "duration": {
+          "name": "Validité",
+          "description": "10 minutes par défaut, 24 h au plus."
+        },
+        "until": {
+          "name": "Jusqu'à",
+          "description": "Heure de fin, à la place de la validité."
+        },
+        "key": {
+          "name": "Clé",
+          "description": "Une info de même clé remplace la précédente ; vide : tirée du titre."
+        }
+      }
+    },
+    "remove_info": {
+      "name": "Retirer une info",
+      "description": "Retire une info et rend la TV à la veille si elle avait été allumée pour elle.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil. Vide : toutes."
+        },
+        "key": {
+          "name": "Clé",
+          "description": "Clé ou titre de l'info."
+        }
+      }
+    },
+    "wake": {
+      "name": "Allumer l'écran",
+      "description": "Allume l'écran de la TV.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil."
+        }
+      }
+    },
+    "sleep": {
+      "name": "Mettre en veille",
+      "description": "Sans forcer : seulement si la maison l'a allumée et que personne n'y a touché.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil."
+        },
+        "force": {
+          "name": "Forcer",
+          "description": "Éteint même si quelqu'un regarde."
+        }
+      }
     }
   },
   "selector": {
@@ -251,6 +357,13 @@
         "circle": "Cercle",
         "rounded": "Arrondi",
         "rectangular": "Rectangle"
+      }
+    },
+    "priority": {
+      "options": {
+        "info": "Info",
+        "important": "Importante",
+        "urgent": "Urgente"
       }
     }
   }

@@ -64,3 +64,30 @@ remove_indicator:
   fields:
     tv: *tv_optional
     id: *id_required
+
+info:
+  fields:
+    tv: *tv_required
+    title: {selector: {text: }}
+    message: {selector: {text: {multiline: true}}}
+    priority:
+      default: info
+      selector: {select: {translation_key: priority, options: [info, important, urgent]}}
+    page: {example: Trains, selector: {text: }}
+    duration: {selector: {duration: }}
+    until: {selector: {time: }}
+    key: {example: poubelles, selector: {text: }}
+
+remove_info:
+  fields:
+    tv: *tv_optional
+    key: {required: true, example: poubelles, selector: {text: }}
+
+wake:
+  fields:
+    tv: *tv_required
+
+sleep:
+  fields:
+    tv: *tv_required
+    force: {default: false, selector: {boolean: }}

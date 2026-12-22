@@ -7,6 +7,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
     async_track_template_result,
+    async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.template import Template
@@ -30,7 +32,9 @@ from . import status as bars
 from .changes import Clock, Tracker
 from .const import DOMAIN, EXEC_WAIT_SECONDS, LONGPOLL_SECONDS, ONLINE_SECONDS
 from .entities import Entities
+from .home import Home
 from .orders import OrderQueue, Pictures
+from .presence import parse_presence_config
 from .questions import Questions
 
 _LOGGER = logging.getLogger(__name__)
@@ -81,6 +85,8 @@ class Television:
         self._expiry_timer: Callable[[], None] | None = None
         self._status: dict[str, Any] | None = None
         self._status_at = 0.0
+        self.home = Home(hass, self)
+        self._tick: Callable[[], None] | None = None
         self._poll = 0
         self._wake = asyncio.Event()
         self._unsubscribe: Callable[[], None] | None = None
@@ -89,8 +95,15 @@ class Television:
     # --- configuration ------------------------------------------------------
 
     async def async_start(self) -> None:
-        self._temporary = bars.Temporary(await self._store.async_load())
+        stored = await self._store.async_load() or {}
+        self._temporary = bars.Temporary(stored.get("indicators"))
+        self.home.restore(stored)
         await self.async_load()
+        self._tick = async_track_time_interval(self.hass, self._on_minute, timedelta(minutes=1))
+
+    @callback
+    def _on_minute(self, _now: Any) -> None:
+        self.home.tick()
 
     async def async_load(self) -> None:
         """Lit le fichier des pages. En cas d'erreur, les pages déjà servies restent en place."""
@@ -99,10 +112,13 @@ class Television:
             config = rules.parse_config(raw)
             bar = bars.parse_status(raw.get("status"))
             templates = self._parse_templates(bar)
+            presence = parse_presence_config(raw.get("presence"))
+            wake_if = self._template(presence.wake_if, "presence") if presence.wake_if is not None else None
         except rules.ConfigError as err:
             raise HomeAssistantError(f"{self.path.name} : {err}") from err
         self._apply(config)
         self._apply_bar(bar, templates)
+        self.home.configure(presence, wake_if)
 
     def _read_file(self) -> dict[str, Any]:
         if not self.path.exists():
@@ -163,13 +179,15 @@ class Television:
         found = {
             raw for item in (bar.indicators if bar else ()) for raw in item.fields.values() if bars.is_template(raw)
         }
-        templates = [Template(raw, self.hass) for raw in sorted(found)]
-        for template in templates:
-            try:
-                template.ensure_valid()
-            except HomeAssistantError as err:
-                raise rules.ConfigError(f"status : modèle « {template.template} » invalide : {err}") from err
-        return templates
+        return [self._template(raw, "status") for raw in sorted(found)]
+
+    def _template(self, raw: str, where: str) -> Template:
+        template = Template(raw, self.hass)
+        try:
+            template.ensure_valid()
+        except HomeAssistantError as err:
+            raise rules.ConfigError(f"{where} : modèle « {raw} » invalide : {err}") from err
+        return template
 
     @callback
     def _apply_bar(self, bar: bars.Bar | None, templates: list[Template]) -> None:
@@ -201,7 +219,7 @@ class Television:
             self._expiry_timer()
             self._expiry_timer = None
         if self._temporary.purge(time.time()):
-            self._save_temporary()
+            self.save()
         if (expiry := self._temporary.next_expiry()) is not None:
             delay = max(0.1, expiry - time.time())
             self._expiry_timer = async_call_later(self.hass, delay, self._refresh_status)
@@ -211,19 +229,21 @@ class Television:
             self._status_at = self._clock.tick()
             self._notify()
 
-    def _save_temporary(self) -> None:
-        self._store.async_delay_save(lambda: self._temporary.items, 1)
+    @callback
+    def save(self) -> None:
+        self._store.async_delay_save(lambda: {"indicators": self._temporary.items, **self.home.dump()}, 1)
+        async_dispatcher_send(self.hass, self.signal)
 
     @callback
     def set_indicator(self, key: str, item: dict[str, Any], expires: float | None) -> None:
         self._temporary.put(key, item, expires)
-        self._save_temporary()
+        self.save()
         self._refresh_status()
 
     @callback
     def remove_indicator(self, key: str) -> None:
         if self._temporary.remove(key):
-            self._save_temporary()
+            self.save()
             self._refresh_status()
 
     # --- ordres -------------------------------------------------------------
@@ -234,11 +254,15 @@ class Television:
         return self.online and self.reported.get("screenOn") is True
 
     @callback
-    def push(self, order: dict[str, Any], until: float | None = None) -> None:
-        """Met un ordre en file. Le journal n'en montre que le type : il peut porter une adresse avec identifiants."""
+    def push(self, order: dict[str, Any], until: float | None = None) -> int:
+        """Met un ordre en file et rend son numéro.
+
+        Le journal n'en montre que le type : il peut porter une adresse avec identifiants.
+        """
         numbered = self._orders.push(order, until)
         _LOGGER.debug("%s : ordre %s « %s »", self.name, numbered["id"], numbered["type"])
         self._notify()
+        return numbered["id"]
 
     def _notify(self) -> None:
         """Réveille les attentes en cours."""
@@ -325,7 +349,7 @@ class Television:
 
     @callback
     def apply_state(self, body: dict[str, Any]) -> None:
-        """État signalé par la TV. Les champs de présence sont acceptés et ignorés pour l'instant."""
+        """État signalé par la TV. Seuls les champs de base peuvent le faire refuser."""
         updates: dict[str, Any] = {}
         for key in ("visible", "screenOn"):
             if key in body:
@@ -337,14 +361,21 @@ class Television:
             if page_id is not None and not isinstance(page_id, str):
                 raise StateError("Champ « page » : id de page ou null attendu")
             page = self.config.page(page_id) if page_id else None
+            updates["pageId"] = page_id
             updates["page"] = page.name if page else (_UNPRINTABLE.sub("", page_id or "")[:32])
         if "appVersion" in body:
             version = body["appVersion"].strip() if isinstance(body["appVersion"], str) else ""
             if not version or len(version) > 64 or _UNPRINTABLE.search(version):
                 raise StateError("Champ « appVersion » : chaîne non vide attendue")
             updates["appVersion"] = version
-        if any(self.reported.get(key, StateError) != value for key, value in updates.items()):
-            self.reported.update(updates)
+        changed = any(self.reported.get(key, StateError) != value for key, value in updates.items())
+        self.reported.update(updates)
+        try:
+            changed = self.home.apply_state(body, updates.get("screenOn")) or changed
+        except Exception:
+            # Le centre d'info ne doit jamais faire échouer l'état : la TV recevrait une erreur à chaque envoi.
+            _LOGGER.exception("%s : centre d'info", self.name)
+        if changed:
             async_dispatcher_send(self.hass, self.signal)
 
     # --- présence sur le réseau ---------------------------------------------
@@ -374,10 +405,10 @@ class Television:
         self._poll += 1
         self._notify()
         self.questions.drop(self.id)
-        for cancel in (self._unsubscribe, self._offline_timer, self._expiry_timer):
+        for cancel in (self._unsubscribe, self._offline_timer, self._expiry_timer, self._tick):
             if cancel:
                 cancel()
-        self._unsubscribe = self._offline_timer = self._expiry_timer = None
+        self._unsubscribe = self._offline_timer = self._expiry_timer = self._tick = None
         if self._templates:
             self._templates.async_remove()
             self._templates = None

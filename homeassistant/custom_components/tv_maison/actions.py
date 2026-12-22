@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -11,9 +12,11 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
 
 from . import status as bars
 from .const import DATA_QUESTIONS, DOMAIN
+from .infos import DEFAULT_VALIDITY, PRIORITIES, make_info
 from .layout import fold
 from .media import async_picture, async_video
 from .orders import CORNERS, NOTIFY_MAX, NOTIFY_MIN, OrderError, clean_id, color, mdi_icon, notify_order
@@ -92,6 +95,20 @@ SET_INDICATOR = vol.Schema(
         vol.Optional("duration"): vol.All(cv.time_period, cv.positive_timedelta),
     }
 )
+INFO = vol.Schema(
+    {
+        vol.Required("tv"): _TVS,
+        vol.Optional("title", default=""): cv.string,
+        vol.Optional("message", default=""): cv.string,
+        vol.Optional("key"): cv.string,
+        vol.Optional("priority", default="info"): vol.In(PRIORITIES),
+        vol.Optional("page"): cv.string,
+        vol.Exclusive("duration", "end"): vol.All(cv.time_period, cv.positive_timedelta),
+        vol.Exclusive("until", "end"): cv.time,
+    }
+)
+REMOVE_INFO = vol.Schema({vol.Optional("tv"): _TVS, vol.Required("key"): cv.string})
+SLEEP = vol.Schema({vol.Required("tv"): _TVS, vol.Optional("force", default=False): cv.boolean})
 REMOVE_INDICATOR = vol.Schema({vol.Optional("tv"): _TVS, vol.Required("id"): _identifier})
 
 
@@ -173,6 +190,41 @@ def async_register_actions(hass: HomeAssistant) -> None:
         for tv in _televisions(hass, call.data.get("tv"), reachable_only=False):
             tv.remove_indicator(call.data["id"])
 
+    async def info(call: ServiceCall) -> None:
+        data = call.data
+        now = time.time()
+        if "until" in data:
+            end = dt_util.now().replace(hour=data["until"].hour, minute=data["until"].minute, second=0, microsecond=0)
+            # 07:00 demandé à 23:00 : demain matin.
+            until = (end if end.timestamp() > now else end + timedelta(days=1)).timestamp()
+        else:
+            until = now + (data["duration"].total_seconds() if "duration" in data else DEFAULT_VALIDITY)
+        prepared = []
+        for tv in _televisions(hass, data["tv"]):
+            page = tv.config.find_page(data["page"]) if data.get("page") else None
+            if data.get("page") and page is None:
+                raise ServiceValidationError(f"Page « {data['page']} » inconnue sur {tv.name}")
+            page_id = page.id if page else None
+            try:
+                item = make_info(data["title"], data["message"], data.get("key"), data["priority"], page_id, until, now)
+            except OrderError as err:
+                raise ServiceValidationError(str(err)) from err
+            prepared.append((tv, item))
+        for tv, item in prepared:
+            tv.home.add(item)
+
+    async def remove_info(call: ServiceCall) -> None:
+        for tv in _televisions(hass, call.data.get("tv"), reachable_only=False):
+            tv.home.remove(call.data["key"])
+
+    async def wake(call: ServiceCall) -> None:
+        for tv in _televisions(hass, call.data["tv"]):
+            await tv.home.async_wake()
+
+    async def sleep(call: ServiceCall) -> None:
+        for tv in _televisions(hass, call.data["tv"]):
+            await tv.home.async_sleep(call.data["force"])
+
     register = hass.services.async_register
     register(DOMAIN, "show_page", show_page, SHOW)
     register(DOMAIN, "exit", leave, EXIT)
@@ -180,6 +232,10 @@ def async_register_actions(hass: HomeAssistant) -> None:
     register(DOMAIN, "dismiss", dismiss, DISMISS)
     register(DOMAIN, "ask", ask, ASK, SupportsResponse.ONLY)
     register(DOMAIN, "set_indicator", set_indicator, SET_INDICATOR)
+    register(DOMAIN, "info", info, INFO)
+    register(DOMAIN, "remove_info", remove_info, REMOVE_INFO)
+    register(DOMAIN, "wake", wake, EXIT)
+    register(DOMAIN, "sleep", sleep, SLEEP)
     register(DOMAIN, "remove_indicator", remove_indicator, REMOVE_INDICATOR)
 
 

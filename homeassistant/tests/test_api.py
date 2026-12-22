@@ -142,8 +142,10 @@ async def test_state(hass, api):
     assert await api.post("state", json=body) == (200, {"ok": True})
     assert await api.post("state") == (200, {"ok": True})
     await hass.async_block_till_done()
-    states = {s.entity_id: s.state for s in hass.states.async_all() if "tv_test" in s.entity_id}
-    assert sorted(states.values()) == ["0.14.0", "Maison", "on", "on", "on"]
+    state = {key: hass.states.get(key).state for key in hass.states.async_entity_ids() if "tv_test" in key}
+    assert state["binary_sensor.tv_test_online"] == state["binary_sensor.tv_test_screen_on"] == "on"
+    assert state["binary_sensor.tv_test_app_visible"] == "on"
+    assert state["sensor.tv_test_displayed_page"] == "Maison" and state["sensor.tv_test_app_version"] == "0.14.0"
     assert (await api.post("state", json={"visible": "x"}))[1]["error"] == "Champ « visible » : booléen attendu"
     assert (await api.post("state", json={"page": 3}))[0] == 400
     assert (await api.post("state", json={"appVersion": " "}))[0] == 400

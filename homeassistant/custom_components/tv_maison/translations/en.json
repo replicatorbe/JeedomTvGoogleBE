@@ -38,6 +38,15 @@
       },
       "visible": {
         "name": "App visible"
+      },
+      "in_use": {
+        "name": "In use"
+      },
+      "human_took_over": {
+        "name": "Taken over"
+      },
+      "playing": {
+        "name": "Playing"
       }
     },
     "sensor": {
@@ -46,6 +55,27 @@
       },
       "app_version": {
         "name": "App version"
+      },
+      "woke_by": {
+        "name": "Turned on by",
+        "state": {
+          "home": "The home",
+          "human": "A person"
+        }
+      },
+      "foreground": {
+        "name": "Foreground app"
+      },
+      "active_infos": {
+        "name": "Active infos"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "Turn screen on"
+      },
+      "sleep_if_free": {
+        "name": "Sleep if free"
       }
     }
   },
@@ -235,6 +265,82 @@
           "description": "Identifier."
         }
       }
+    },
+    "info": {
+      "name": "Show an info",
+      "description": "Hands over an info: the TV shows it at the right time, without disturbing whoever is watching.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "Urgent: always turns the TV on. Important: turns it on if allowed. Info: waits until it is on."
+        },
+        "page": {
+          "name": "Page",
+          "description": "Page to show; empty: a notification."
+        },
+        "duration": {
+          "name": "Validity",
+          "description": "10 minutes by default, 24 h at most."
+        },
+        "until": {
+          "name": "Until",
+          "description": "End time, instead of the validity."
+        },
+        "key": {
+          "name": "Key",
+          "description": "An info with the same key replaces the previous one; empty: taken from the title."
+        }
+      }
+    },
+    "remove_info": {
+      "name": "Remove an info",
+      "description": "Removes an info and puts the TV back to sleep if it was turned on for it.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device. Empty: all."
+        },
+        "key": {
+          "name": "Key",
+          "description": "Key or title of the info."
+        }
+      }
+    },
+    "wake": {
+      "name": "Turn screen on",
+      "description": "Turns the TV screen on.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device."
+        }
+      }
+    },
+    "sleep": {
+      "name": "Sleep",
+      "description": "Without forcing: only if the home turned it on and nobody touched it.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device."
+        },
+        "force": {
+          "name": "Force",
+          "description": "Turns off even if someone is watching."
+        }
+      }
     }
   },
   "selector": {
@@ -251,6 +357,13 @@
         "circle": "Circle",
         "rounded": "Rounded",
         "rectangular": "Rectangle"
+      }
+    },
+    "priority": {
+      "options": {
+        "info": "Info",
+        "important": "Important",
+        "urgent": "Urgent"
       }
     }
   }
