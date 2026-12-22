@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import infos as rules
 from . import status as bars
-from .presence import PresenceConfig, capable, parse_presence, sleep_route
+from .presence import PresenceConfig, capable, golden_rule, parse_presence, sleep_route
 
 if TYPE_CHECKING:
     from .television import Television
@@ -22,6 +22,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # Temps laissé à une TV allumée par l'appareil associé pour démarrer et signaler son écran.
 CLAIM_SECONDS = 120
+# Allumages par l'appareil associé sans que l'application réponde : au-delà, on attend que la TV revienne d'elle-même.
+MAX_POWER_TRIES = 3
 
 
 class Home:
@@ -35,6 +37,7 @@ class Home:
         # Instant où la maison a allumé l'écran pour une info ; None : elle n'a rien à rendre à la veille.
         self.woke_at: float | None = None
         self._sleep_order: tuple[int, bool] | None = None
+        self._power_tries = 0
 
     def restore(self, stored: dict[str, Any]) -> None:
         self.infos = rules.Infos(stored.get("infos"))
@@ -67,6 +70,7 @@ class Home:
                 self.woke_at = None
                 self._tv.save()
         elif screen:
+            self._power_tries = 0
             claim = self.woke_at is not None and time.time() - self.woke_at <= CLAIM_SECONDS
             for info in self.infos.waiting():
                 self._present(info, claim)
@@ -79,7 +83,7 @@ class Home:
         self._sleep_order = None
         _LOGGER.info("%s : mise en veille : %s", self._tv.name, last["result"])
         # La TV avait vérifié la règle d'or, mais une personne a pu prendre la main pendant l'essai.
-        still_free = forced or self.presence.get("humanTookOver") is False
+        still_free = forced or golden_rule(self.presence, self._tv.questions.pending(self._tv.id))
         if last["result"] == "failed" and self._config.power and still_free:
             self._power_later("turn_off")
 
@@ -93,6 +97,7 @@ class Home:
         if old and old["shown"] and old["page"] is None and info["page"] is not None:
             self._withdraw(old)
         if show:
+            self._power_tries = 0
             self._present(self.infos.items[info["key"]])
         elif info["page"] is None:
             self._set_indicator(info)
@@ -114,9 +119,18 @@ class Home:
     def tick(self) -> None:
         """Chaque minute : retire les infos échues, retente celles qui attendent (fin des heures calmes, condition)."""
         self._expire()
+        self._retry_lost()
         self._sleep_if_idle()
         for info in self.infos.waiting():
             self._present(info)
+
+    def _retry_lost(self) -> None:
+        """Une info dont l'ordre n'a jamais été pris par la TV (veille profonde, coupure) n'a pas été montrée."""
+        for info in self.infos.items.values():
+            if info["shown"] and self._tv.lost(info.get("order", 0)):
+                info["shown"] = False
+                # L'allumage demandé dans cet ordre n'a pas eu lieu non plus : un autre chemin reste possible.
+                self.woke_at = None
 
     def _expire(self) -> None:
         gone = self.infos.expire(time.time())
@@ -142,7 +156,8 @@ class Home:
             return
         if how == "power":
             # L'info reste en attente : elle partira quand la TV signalera son écran allumé.
-            if self.woke_at is None or now - self.woke_at > CLAIM_SECONDS:
+            if self._power_tries < MAX_POWER_TRIES and (self.woke_at is None or now - self.woke_at > CLAIM_SECONDS):
+                self._power_tries += 1
                 self.woke_at = now
                 self._power_later("turn_on")
                 self._tv.save()
@@ -152,7 +167,7 @@ class Home:
         info["shown"] = True
         # Une page retirée du fichier depuis : l'info se montre en notification.
         page = self._tv.config.page(info["page"]) if info["page"] else None
-        self._tv.push(rules.info_order(info, page.id if page else None, how == "app" or claim, now))
+        info["order"] = self._tv.push(rules.info_order(info, page.id if page else None, how == "app" or claim, now))
         if page is None:
             self._set_indicator(info)
         self._tv.save()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import zlib
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
 from .actions import async_register_actions
-from .const import CONF_TOKEN, DATA_QUESTIONS, DOMAIN, PAGES_DIR
+from .const import CONF_TOKEN, DATA_LOCK, DATA_QUESTIONS, DOMAIN, PAGES_DIR
 from .questions import Questions
 from .server import TvServer
 from .television import Television
@@ -32,6 +33,7 @@ type TvConfigEntry = ConfigEntry[Television]
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     hass.data[DOMAIN] = {}
     hass.data[DATA_QUESTIONS] = Questions()
+    hass.data[DATA_LOCK] = asyncio.Lock()
     async_register_actions(hass)
 
     async def reload_pages(_call: ServiceCall) -> None:
@@ -66,18 +68,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: TvConfigEntry) -> bool:
     except HomeAssistantError as err:
         raise ConfigEntryError(str(err)) from err
 
-    servers: dict[int, TvServer] = hass.data[DOMAIN]
-    port = entry.data[CONF_PORT]
-    server = servers.get(port)
-    if server is None:
-        server = servers[port] = TvServer(port)
-        try:
-            await server.start()
-        except OSError as err:
-            del servers[port]
-            television.close()
-            raise ConfigEntryNotReady(f"Port {port} indisponible : {err.strerror}") from err
-    server.televisions[entry.data[CONF_TOKEN]] = television
+    # Une TV à la fois : les autres ne doivent pas rejoindre un port qui va se révéler occupé, ou en cours de fermeture.
+    async with hass.data[DATA_LOCK]:
+        servers: dict[int, TvServer] = hass.data[DOMAIN]
+        port = entry.data[CONF_PORT]
+        server = servers.get(port)
+        if server is None:
+            server = TvServer(port)
+            try:
+                await server.start()
+            except OSError as err:
+                television.close()
+                raise ConfigEntryNotReady(f"Port {port} indisponible : {err.strerror}") from err
+            servers[port] = server
+        server.televisions[entry.data[CONF_TOKEN]] = television
     entry.runtime_data = television
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -88,11 +92,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: TvConfigEntry) -> bool:
         return False
     # Par la TV et non par ses réglages : après une reconfiguration, l'entrée contient déjà la nouvelle clé et le
     # nouveau port, et l'ancienne clé doit cesser d'être acceptée.
-    servers: dict[int, TvServer] = hass.data[DOMAIN]
-    for server in list(servers.values()):
-        server.remove(entry.runtime_data)
-        if not server.televisions:
-            del servers[server.port]
-            await server.stop()
+    async with hass.data[DATA_LOCK]:
+        servers: dict[int, TvServer] = hass.data[DOMAIN]
+        for server in list(servers.values()):
+            server.remove(entry.runtime_data)
+            if not server.televisions:
+                del servers[server.port]
+                await server.stop()
     entry.runtime_data.close()
+    await entry.runtime_data.async_flush()
     return True

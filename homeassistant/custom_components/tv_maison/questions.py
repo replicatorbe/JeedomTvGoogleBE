@@ -84,7 +84,7 @@ class Questions:
         ):
             raise ActionError(400, "Paramètres « ask » et « answer » attendus")
         question = self._by_tv.get(tv_id)
-        if question is None or not hmac.compare_digest(question.token.encode(), token.encode()):
+        if question is None or not hmac.compare_digest(question.token.encode(), token.encode(errors="replace")):
             raise ActionError(404, "Question inconnue, expirée ou déjà répondue")
         if self._now() >= question.deadline:
             raise ActionError(404, "Question expirée")

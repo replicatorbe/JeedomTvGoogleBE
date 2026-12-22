@@ -88,7 +88,7 @@ class TvServer:
         found = None
         if key and len(key) <= 128:
             for token, television in self.televisions.items():
-                if hmac.compare_digest(token.encode(), key.encode()):
+                if hmac.compare_digest(token.encode(), key.encode(errors="replace")):
                     found = television
         return found
 

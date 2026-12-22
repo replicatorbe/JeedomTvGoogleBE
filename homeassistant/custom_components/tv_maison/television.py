@@ -116,6 +116,9 @@ class Television:
             wake_if = self._template(presence.wake_if, "presence") if presence.wake_if is not None else None
         except rules.ConfigError as err:
             raise HomeAssistantError(f"{self.path.name} : {err}") from err
+        except TypeError as err:
+            # Une liste ou un bloc là où un mot est attendu, par exemple « type: [switch] ».
+            raise HomeAssistantError(f"{self.path.name} : valeur mal placée ({err})") from err
         self._apply(config)
         self._apply_bar(bar, templates)
         self.home.configure(presence, wake_if)
@@ -231,8 +234,11 @@ class Television:
 
     @callback
     def save(self) -> None:
-        self._store.async_delay_save(lambda: {"indicators": self._temporary.items, **self.home.dump()}, 1)
+        self._store.async_delay_save(self._dump, 1)
         async_dispatcher_send(self.hass, self.signal)
+
+    def _dump(self) -> dict[str, Any]:
+        return {"indicators": self._temporary.items, **self.home.dump()}
 
     @callback
     def set_indicator(self, key: str, item: dict[str, Any], expires: float | None) -> None:
@@ -252,6 +258,9 @@ class Television:
     def reachable(self) -> bool:
         """En ligne et écran allumé : une notification y sera vue maintenant."""
         return self.online and self.reported.get("screenOn") is True
+
+    def lost(self, order_id: int) -> bool:
+        return self._orders.lost(order_id)
 
     @callback
     def push(self, order: dict[str, Any], until: float | None = None) -> int:
@@ -341,7 +350,8 @@ class Television:
             task.result()
         else:
             task.add_done_callback(self._late_result)
-        return {"ok": True, "value": self._build(tile_id)["value"]}
+        # Pages rechargées pendant l'action : la tuile a pu disparaître.
+        return {"ok": True, "value": self._build(tile_id)["value"] if tile_id in self._items else None}
 
     def _late_result(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and (err := task.exception()):
@@ -398,7 +408,16 @@ class Television:
             self._offline_timer = async_call_later(self.hass, left, self._check_online)
             return
         self.online = False
+        # À son retour, la TV renvoie un état complet. D'ici là, l'ancien ne prouve plus rien : une personne a pu la
+        # rallumer, et « allumée par la maison » autoriserait à l'éteindre.
+        for name in ("screenOn", "visible", "page", "pageId"):
+            self.reported.pop(name, None)
+        self.home.presence.clear()
         async_dispatcher_send(self.hass, self.signal)
+
+    async def async_flush(self) -> None:
+        """Écrit tout de suite ce qui attendait : un rechargement relit le fichier aussitôt."""
+        await self._store.async_save(self._dump())
 
     @callback
     def close(self) -> None:

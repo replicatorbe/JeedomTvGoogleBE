@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
 
 from custom_components.tv_maison.const import DOMAIN
+from custom_components.tv_maison.server import TvServer
 
 CAPABLE = {"keys": True, "wake": True, "sleep": True}
 OFF = {"screenOn": False, "wokeBy": None, "humanTookOver": False, "capabilities": CAPABLE}
@@ -302,3 +303,61 @@ async def test_info_echue_puis_renvoyee(house):
     house.freezer.tick(40)
     await house.call("info", title="A", priority="urgent", page="trains", duration=30)
     assert await house.types() == ["show"]
+
+
+async def test_tv_revenue_sans_etat(house, hass):
+    """Rallumée par une personne après une coupure : l'ancien « allumée par la maison » ne vaut plus rien."""
+    off = async_mock_service(hass, "remote", "turn_off")
+    await house.file("presence: {power: remote.tv}\n")
+    await house.state(BY_HOME, capabilities={"keys": True})
+    await house.later(120, online=False)
+    await house.api.get("ping")
+    assert house.entry.runtime_data.online
+    await house.call("sleep")
+    await house.call("info", title="A")
+    assert off == [] and await house.types() == []
+    await house.state(screenOn=True, wokeBy="human")
+    assert await house.types() == ["notify"]
+
+
+async def test_ordre_jamais_pris(house, hass):
+    """TV tout juste tombée en veille profonde : l'info urgente repart par l'appareil associé."""
+    on = async_mock_service(hass, "remote", "turn_on")
+    await house.file("presence: {power: remote.tv}\n")
+    await house.state(OFF)
+    await house.call("info", title="Fumée", priority="urgent", duration={"minutes": 30})
+    assert on == []
+    await house.later(120, online=False)
+    assert len(on) == 1
+    await house.state(screenOn=True)
+    assert await house.types() == ["notify"]
+    await house.later(120)
+    assert await house.types() == []
+
+
+async def test_allumages_limites(house, hass):
+    on = async_mock_service(hass, "remote", "turn_on")
+    await house.file("presence: {power: remote.tv}\n")
+    await house.call("info", title="A", priority="urgent", duration={"hours": 2})
+    await house.later(3600, online=False)
+    assert len(on) == 3
+    await house.call("info", title="B", priority="urgent")
+    assert len(on) == 4
+
+
+async def test_rechargement_immediat(house, hass, hass_storage):
+    await house.call("info", title="A")
+    assert await hass.config_entries.async_reload(house.entry.entry_id)
+    assert list(house.entry.runtime_data.home.infos.items) == ["a"]
+
+
+async def test_fichier_mal_forme(house, hass):
+    house.pages.write_text("pages:\n  - tiles: [{type: [switch], entity: light.a}]\n", encoding="utf-8")
+    with pytest.raises(HomeAssistantError, match="mal placée"):
+        await hass.services.async_call(DOMAIN, "reload", {}, blocking=True)
+
+
+def test_cle_illisible():
+    server = TvServer(8124)
+    server.televisions["a" * 32] = object()
+    assert server._television("\udcff") is None

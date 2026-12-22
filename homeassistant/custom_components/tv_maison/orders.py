@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -81,6 +82,7 @@ class OrderQueue:
         self._now = now
         self._last_id = 0
         self._waiting: list[tuple[float, float | None, dict[str, Any]]] = []
+        self._lost: deque[int] = deque(maxlen=100)
 
     def push(self, order: dict[str, Any], until: float | None = None) -> dict[str, Any]:
         """`until` : fin d'une question, au-delà de laquelle elle n'a plus de sens."""
@@ -93,8 +95,14 @@ class OrderQueue:
 
     def __bool__(self) -> bool:
         now = self._now()
+        self._lost.extend(order["id"] for limit, _, order in self._waiting if limit <= now)
         self._waiting = [entry for entry in self._waiting if entry[0] > now]
         return bool(self._waiting)
+
+    def lost(self, order_id: int) -> bool:
+        """L'ordre a été abandonné : la TV n'est pas venue le chercher à temps."""
+        bool(self)  # abandonne les ordres échus
+        return order_id in self._lost
 
     def take(self) -> list[dict[str, Any]]:
         if not self:
