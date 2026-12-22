@@ -30,6 +30,9 @@ def tile(**kw):
         ({"entity": "climate.a", "state": {"entity": "climate.a", "attribute": "current_temperature"}},
          "heat", {"current_temperature": 19.5}, "19.5", "°C"),
         ({"type": "scene", "entity": "scene.a"}, "unknown", {}, None, ""),
+        ({"type": "button", "entity": "lock.a", "state": "lock.a"}, "unlocked", {}, "Déverrouillé", ""),
+        ({"type": "button", "entity": "lock.a", "state": "lock.a", "labels": {"unlocked": "Ouvert"}},
+         "unlocked", {}, "Ouvert", ""),
         ({"entity": "sensor.a"}, "unknown", {}, None, ""),
     ],
 )  # fmt: skip

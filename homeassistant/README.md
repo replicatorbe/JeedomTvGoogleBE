@@ -44,9 +44,11 @@ Une entité suffit dans le cas courant : les actions, les bornes et les choix en
 | `info` | toute entité, ou un attribut : `state: {entity: …, attribute: …}` |
 
 - `actions` remplace ou complète une action déduite ; `$value` y prend la valeur choisie.
-- `labels` traduit une valeur affichée, par exemple `labels: {on: Ouverte, off: Fermée}`.
+- `labels` traduit une valeur affichée, par exemple `labels: {on: Ouverte, off: Fermée}`. Un bouton n'affiche un état que
+  si `state` est donné.
 - La confirmation est imposée pour un verrou, une alarme, un portail ou un garage. Une commande faite d'un script au nom
-  neutre n'est pas reconnue : y mettre `confirm: true`.
+  neutre n'est pas reconnue : y mettre `confirm: true`. Une tuile à l'icône `camera` sans entité n'est pas confirmée : elle montre,
+  elle n'ouvre pas.
 
 ## Messages
 

@@ -411,6 +411,9 @@ def sensitive(tile: Tile, device_class: str | None = None) -> bool:
         return True
     if domains and domains <= HARMLESS_DOMAINS:
         return False
+    # « Portail » avec l'icône caméra et une action écrite à la main : on regarde, on n'ouvre rien.
+    if tile.icon == "camera" and tile.entity is None:
+        return False
     name = fold(tile.name)
     return any(word in name for word in SENSITIVE_WORDS)
 

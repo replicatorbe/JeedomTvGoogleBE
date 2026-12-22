@@ -240,7 +240,7 @@ class Entities:
             return text(number(state.state)), unit
         if domain == "sensor":
             return self._labelled(tile, async_rounded_state(self._hass, ref.entity, state)), unit
-        if tile.type == "info":
+        if tile.type in ("info", "button"):
             return self._labelled(tile, INFO_LABELS.get(domain, {}).get(state.state, state.state), state.state), unit
         return state.state, unit
 
@@ -254,7 +254,7 @@ class Entities:
 
     @staticmethod
     def _labelled(tile: Tile, value: str | None, raw: str | None = None) -> str | None:
-        if tile.type != "info":
+        if tile.type not in ("info", "button"):
             return value
         return tile.labels.get(raw if raw is not None else value or "", value)
 

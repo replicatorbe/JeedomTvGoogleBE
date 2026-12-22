@@ -62,6 +62,9 @@ def test_on_off_yaml_sont_des_booleens():
         ({"type": "shutter", "entity": "cover.x"}, "shutter", False),
         ({"type": "button", "entity": "button.x", "name": "Ouvrir le Portail"}, None, True),
         ({"type": "switch", "entity": "light.x", "name": "Garage"}, None, False),
+        ({"type": "button", "name": "Garage", "icon": "camera", "actions": {"press": {"action": "a.b"}}}, None, False),
+        ({"type": "button", "name": "Garage", "actions": {"press": {"action": "a.b"}}}, None, True),
+        ({"type": "button", "name": "Portail", "icon": "camera", "entity": "button.x"}, None, True),
         ({"type": "info", "entity": "lock.porte"}, None, False),
         ({"type": "button", "actions": {"press": {"action": "alarm_control_panel.alarm_disarm"}}}, None, True),
         (
