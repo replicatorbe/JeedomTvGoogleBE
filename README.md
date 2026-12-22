@@ -1,10 +1,32 @@
-# Jeedom TV
+# Jeedom TV, pour Jeedom et Home Assistant
 
 [![Android](https://github.com/replicatorbe/JeedomTvGoogleBE/actions/workflows/android.yml/badge.svg)](https://github.com/replicatorbe/JeedomTvGoogleBE/actions/workflows/android.yml)
 
-Application Android TV (Google TV) pour afficher et piloter à la télécommande des tuiles domotiques servies par le plugin Jeedom `jeetvbe`, sur le réseau local.
+Application Android TV (Google TV) pour afficher et piloter la maison à la télécommande, sur le réseau local. Elle fonctionne avec **Jeedom** ou avec **Home Assistant** : l'application est la même, seules l'adresse et la clé changent.
 
-Le contrat entre l'application et le plugin est décrit dans [docs/api.md](docs/api.md). Il fait foi pour les deux côtés.
+## Jeedom ou Home Assistant
+
+| | Jeedom | Home Assistant |
+|---|---|---|
+| Côté serveur | plugin [`jeetvbe`](https://github.com/replicatorbe/jeedom-plugin-jeetvbe) (dépôt séparé) | intégration `tv_maison`, dans [`homeassistant/`](homeassistant/README.md) |
+| Pages et tuiles | dans la page du plugin | un fichier YAML par TV ([exemple](homeassistant/exemple/tv_salon.yaml)) |
+| Adresse à saisir sur la TV | celle de Jeedom | celle de Home Assistant, avec le port `8124` |
+| Piloter la TV | commandes de l'équipement | actions `tv_maison.*` et entités de la TV |
+| Fonctions | toutes | toutes, sauf l'écran de voiture et la reprise automatique des pages de Jeedom |
+
+Une TV parle à un seul serveur à la fois. Plusieurs TV peuvent se répartir entre les deux, ce qui permet de migrer une TV après l'autre.
+
+Le contrat entre l'application et le serveur est décrit dans [docs/api.md](docs/api.md). Il fait foi pour l'application, le plugin Jeedom et l'intégration Home Assistant.
+
+La suite de ce document prend Jeedom comme exemple. Les fonctions de l'application sont les mêmes avec Home Assistant ; ce qui se règle côté serveur est décrit dans [homeassistant/README.md](homeassistant/README.md).
+
+## Contenu du dépôt
+
+| Dossier | Contenu |
+|---|---|
+| `app/` | l'application Android TV |
+| `docs/` | le contrat et les captures |
+| `homeassistant/` | l'intégration Home Assistant, son exemple et ses tests |
 
 ## En images
 
@@ -151,8 +173,8 @@ Ensuite, appliquer les réglages de la section [Optimiser la TV](#optimiser-la-t
 
 Au premier lancement, l'écran de configuration demande :
 
-- l'adresse de Jeedom (par exemple `192.168.1.10` ; un port est accepté : `jeedom.local:8080`) ;
-- la clé de la TV, affichée sur la page de l'équipement Jeedom TV correspondant dans le plugin.
+- l'adresse de Jeedom (par exemple `192.168.1.10` ; un port est accepté : `jeedom.local:8080`), ou celle de Home Assistant avec son port (`192.168.1.20:8124`) ;
+- la clé de la TV : sur la page de l'équipement Jeedom TV dans le plugin, ou celle choisie à l'ajout de « TV Maison » dans Home Assistant.
 
 La configuration n'est enregistrée qu'après une connexion réussie. Elle reste sur la TV : l'application est exclue de la sauvegarde du compte Google (la clé n'en sort pas).
 
