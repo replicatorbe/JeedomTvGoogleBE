@@ -1,0 +1,58 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ajouter une TV",
+        "description": "Saisissez ensuite sur la TV l'adresse de Home Assistant avec ce port, et cette clé. Pour reprendre une TV déjà réglée, collez sa clé actuelle.",
+        "data": {
+          "name": "Nom de la TV",
+          "token": "Clé de la TV",
+          "port": "Port"
+        }
+      },
+      "reconfigure": {
+        "title": "Clé et port de la TV",
+        "data": {
+          "token": "Clé de la TV",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "32 à 128 lettres, chiffres, - ou _",
+      "token_used": "Une autre TV utilise déjà cette clé",
+      "invalid_name": "Donnez un nom à la TV",
+      "name_used": "Une autre TV porte déjà ce nom"
+    },
+    "abort": {
+      "reconfigure_successful": "TV mise à jour"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "En ligne"
+      },
+      "screen_on": {
+        "name": "Écran allumé"
+      },
+      "visible": {
+        "name": "Application visible"
+      }
+    },
+    "sensor": {
+      "page": {
+        "name": "Page affichée"
+      },
+      "app_version": {
+        "name": "Version de l'application"
+      }
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Recharger les pages",
+      "description": "Relit les fichiers de pages de toutes les TV."
+    }
+  }
+}

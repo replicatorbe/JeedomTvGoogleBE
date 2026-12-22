@@ -1,0 +1,58 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a TV",
+        "description": "Then enter Home Assistant's address with this port, and this key, on the TV. To take over a TV that is already set up, paste its current key.",
+        "data": {
+          "name": "TV name",
+          "token": "TV key",
+          "port": "Port"
+        }
+      },
+      "reconfigure": {
+        "title": "TV key and port",
+        "data": {
+          "token": "TV key",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "32 to 128 letters, digits, - or _",
+      "token_used": "Another TV already uses this key",
+      "invalid_name": "Give the TV a name",
+      "name_used": "Another TV already has this name"
+    },
+    "abort": {
+      "reconfigure_successful": "TV updated"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      },
+      "screen_on": {
+        "name": "Screen on"
+      },
+      "visible": {
+        "name": "App visible"
+      }
+    },
+    "sensor": {
+      "page": {
+        "name": "Displayed page"
+      },
+      "app_version": {
+        "name": "App version"
+      }
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload pages",
+      "description": "Reads the page files of every TV again."
+    }
+  }
+}

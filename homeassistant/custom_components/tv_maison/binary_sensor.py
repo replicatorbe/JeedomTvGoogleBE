@@ -1,0 +1,47 @@
+"""En ligne, écran allumé, application visible."""
+
+from __future__ import annotations
+
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import TvConfigEntry
+from .entity import TvEntity
+
+
+async def async_setup_entry(
+    _hass: HomeAssistant, entry: TvConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    tv = entry.runtime_data
+    async_add_entities(
+        [
+            TvOnline(entry.entry_id, tv, "online"),
+            TvReported(entry.entry_id, tv, "screen_on"),
+            TvReported(entry.entry_id, tv, "visible"),
+        ]
+    )
+
+
+class TvOnline(TvEntity, BinarySensorEntity):
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def is_on(self) -> bool:
+        return self._tv.online
+
+
+class TvReported(TvEntity, BinarySensorEntity):
+    """Dernier état signalé ; indisponible quand la TV ne répond plus, car il peut être périmé."""
+
+    _fields = {"screen_on": "screenOn", "visible": "visible"}
+
+    @property
+    def available(self) -> bool:
+        return self._tv.online
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._tv.reported.get(self._fields[self._key])

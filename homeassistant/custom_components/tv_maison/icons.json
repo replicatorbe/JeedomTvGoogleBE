@@ -1,0 +1,7 @@
+{
+  "entity": {
+    "binary_sensor": {"screen_on": {"default": "mdi:television"}, "visible": {"default": "mdi:television-guide"}},
+    "sensor": {"page": {"default": "mdi:view-dashboard"}, "app_version": {"default": "mdi:tag"}}
+  },
+  "services": {"reload": {"service": "mdi:reload"}}
+}
