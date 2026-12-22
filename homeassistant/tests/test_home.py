@@ -292,3 +292,13 @@ async def test_entites(house, hass):
 async def test_champ_illisible_ne_refuse_pas_l_etat(house, caplog):
     await house.state(screenOn=True, inUse="peut-être")
     assert "inUse" in caplog.text and house.entry.runtime_data.reported["screenOn"] is True
+
+
+async def test_info_echue_puis_renvoyee(house):
+    await house.state(OFF)
+    await house.call("info", title="A", priority="urgent", page="trains", duration=30)
+    await house.orders()
+    # Échue, mais la vérification de la minute n'est pas encore passée.
+    house.freezer.tick(40)
+    await house.call("info", title="A", priority="urgent", page="trains", duration=30)
+    assert await house.types() == ["show"]

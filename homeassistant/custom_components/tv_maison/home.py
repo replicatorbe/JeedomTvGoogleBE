@@ -87,6 +87,8 @@ class Home:
 
     @callback
     def add(self, info: dict[str, Any]) -> None:
+        # Une info échue depuis moins d'une minute est encore là : elle passerait pour déjà montrée.
+        self._expire()
         show, old = self.infos.put(info)
         if old and old["shown"] and old["page"] is None and info["page"] is not None:
             self._withdraw(old)
@@ -111,15 +113,18 @@ class Home:
     @callback
     def tick(self) -> None:
         """Chaque minute : retire les infos échues, retente celles qui attendent (fin des heures calmes, condition)."""
+        self._expire()
+        self._sleep_if_idle()
+        for info in self.infos.waiting():
+            self._present(info)
+
+    def _expire(self) -> None:
         gone = self.infos.expire(time.time())
         for info in gone:
             if info["page"] is None:
                 self._withdraw(info)
         if gone:
             self._tv.save()
-        self._sleep_if_idle()
-        for info in self.infos.waiting():
-            self._present(info)
 
     def _present(self, info: dict[str, Any], claim: bool = False) -> None:
         """`claim` : la maison vient d'allumer l'écran autrement ; l'ordre le dit à la TV, qui saura se rendormir."""
