@@ -144,6 +144,24 @@ class Boards:
         if changed:
             self._changed()
 
+    @property
+    def sections(self) -> dict[tuple[str, str], rules.Section]:
+        """Trajets suivis, par gares de départ et d'arrivée."""
+        return {
+            (section.route.start, section.route.end): section
+            for board in self._boards.values()
+            for section in board.sections
+        }
+
+    def next_train(self, ends: tuple[str, str]) -> tuple[bool, rules.Train | None]:
+        """Horaires fiables ou non, et prochain train d'un trajet, même supprimé."""
+        section = self.sections.get(ends)
+        if section is None:
+            return False, None
+        now = dt_util.now()
+        reading = self._irail.reading(section.route)
+        return rules.fresh(section, reading, now), next(iter(rules.waiting_trains(section, reading, now)), None)
+
     def served(self) -> dict[str, dict[str, Any]]:
         return {page_id: built for page_id, (built, _) in self._built.items()}
 

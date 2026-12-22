@@ -68,6 +68,9 @@
       },
       "active_infos": {
         "name": "Infos actives"
+      },
+      "next_train": {
+        "name": "Prochain train {route}"
       }
     },
     "button": {

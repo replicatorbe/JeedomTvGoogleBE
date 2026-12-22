@@ -87,7 +87,7 @@ class Television:
         self._status: dict[str, Any] | None = None
         self._status_at = 0.0
         self.home = Home(hass, self)
-        self._boards = Boards(hass, self._clock, self._notify)
+        self.boards = Boards(hass, self._clock, self._notify)
         self._tick: Callable[[], None] | None = None
         self._poll = 0
         self._wake = asyncio.Event()
@@ -106,7 +106,7 @@ class Television:
     @callback
     def _on_minute(self, _now: Any) -> None:
         self.home.tick()
-        self._boards.tick()
+        self.boards.tick()
 
     async def async_load(self) -> None:
         """Lit le fichier des pages. En cas d'erreur, les pages déjà servies restent en place."""
@@ -123,7 +123,7 @@ class Television:
         except TypeError as err:
             # Une liste ou un bloc là où un mot est attendu, par exemple « type: [switch] ».
             raise HomeAssistantError(f"{self.path.name} : valeur mal placée ({err})") from err
-        self._boards.configure(boards)
+        self.boards.configure(boards)
         self._apply(config)
         self._apply_bar(bar, templates)
         self.home.configure(presence, wake_if)
@@ -287,9 +287,9 @@ class Television:
 
     @callback
     def layout(self) -> dict[str, Any]:
-        self._boards.refresh()
+        self.boards.refresh()
         self._layout_at = self._clock.last
-        layout = rules.build_layout(self.config, self._built.__getitem__, self._boards.served())
+        layout = rules.build_layout(self.config, self._built.__getitem__, self.boards.served())
         if self._status is not None:
             layout["status"] = self._status
         return layout
@@ -313,7 +313,7 @@ class Television:
             wake = self._wake
             changes = self._tracker.since(since)
             status_changed = self._status_at > since
-            boards = self._boards.since(since)
+            boards = self.boards.since(since)
             if changes or status_changed or boards or self._revision_at > since or self._orders:
                 return self._answer(changes, self._clock.last, status_changed, self._orders.take(), boards)
             remaining = deadline - loop.time()
@@ -434,7 +434,7 @@ class Television:
         self._poll += 1
         self._notify()
         self.questions.drop(self.id)
-        self._boards.close()
+        self.boards.close()
         for cancel in (self._unsubscribe, self._offline_timer, self._expiry_timer, self._tick):
             if cancel:
                 cancel()

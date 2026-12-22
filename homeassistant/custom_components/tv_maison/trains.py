@@ -309,17 +309,44 @@ def _stale(route: Route, reading: Reading, now: datetime) -> str | None:
     return f"Horaires non relus depuis {when(reading.read_at, now)} : iRail injoignable ?"
 
 
-def build_section(
-    index: int, section: Section, reading: Reading, incidents: list[tuple[str, str]], now: datetime
-) -> dict[str, Any]:
-    """Trains d'un seul jour, sans ceux déjà partis."""
+def waiting_trains(section: Section, reading: Reading, now: datetime) -> list[Train]:
+    """Trains d'un seul jour, sans ceux déjà partis. Le premier peut être supprimé."""
     waiting = [
         train
         for slot in slots(section.route, now)
         for train in reading.slots.get(slot.start, (now, []))[1]
         if not train.gone(now)
     ]
-    waiting = [train for train in waiting if train.slot == waiting[0].slot][:MAX_TRAINS]
+    return [train for train in waiting if train.slot == waiting[0].slot][:MAX_TRAINS]
+
+
+def late_minutes(train: Train) -> int:
+    return max(0, round(train.delay / 60))
+
+
+def summary(train: Train) -> str:
+    """Une ligne pour une notification : « IC 3706 · 06:37 · +6 min · voie 1 »."""
+    late = late_minutes(train)
+    parts = [train.vehicle, train.time.strftime("%H:%M")]
+    if train.canceled:
+        parts.append("SUPPRIMÉ")
+    elif late:
+        parts.append(f"+{late} min")
+    if train.platform:
+        parts.append(f"voie {train.platform}")
+    return " · ".join(part for part in parts if part)
+
+
+def fresh(section: Section, reading: Reading, now: datetime) -> bool:
+    """Les horaires lus sont-ils assez récents pour s'y fier ?"""
+    return _stale(section.route, reading, now) is None
+
+
+def build_section(
+    index: int, section: Section, reading: Reading, incidents: list[tuple[str, str]], now: datetime
+) -> dict[str, Any]:
+    """Section du tableau, telle que la TV la montre."""
+    waiting = waiting_trains(section, reading, now)
     following = next((train for train in waiting if not train.canceled), None)
     names = reading.names or (section.route.start, section.route.end)
     notes: dict[str, str] = {}
@@ -329,7 +356,7 @@ def build_section(
             notes.setdefault(fold(note), note)
     rows = []
     for train in waiting:
-        late = max(0, round(train.delay / 60))
+        late = late_minutes(train)
         status = "canceled" if train.canceled else "delayed" if late >= section.threshold else "slight"
         rows.append(
             {

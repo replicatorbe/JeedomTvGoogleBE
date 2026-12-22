@@ -136,6 +136,10 @@ presence:
 
 ## Trains et météo
 
+Chaque trajet d'un tableau crée aussi un capteur « Prochain train … » : départ prévu, avec en attributs `delay` (minutes),
+`canceled`, `platform`, `platform_changed` et `summary`. Il sert aux automatisations, par exemple une alerte de retard sur
+un téléphone, sans interroger iRail une fois de plus. Après l'ajout d'un trajet, recharger l'intégration.
+
 Une page `type: board` montre, comme en gare, les prochains départs de 1 à 3 trajets, avec la météo du jour en tête :
 
 ```yaml

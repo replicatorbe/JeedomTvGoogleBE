@@ -32,6 +32,9 @@
       },
       "active_infos": {
         "default": "mdi:information"
+      },
+      "next_train": {
+        "default": "mdi:train"
       }
     },
     "button": {

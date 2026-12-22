@@ -145,7 +145,7 @@ async def test_lecture_partagee(station, hass):
     """Deux TV, un trajet : une seule lecture."""
     await station.load()
     before = len(station.calls())
-    route = next(iter(station.entry.runtime_data._boards._boards.values())).sections[0].route
+    route = next(iter(station.entry.runtime_data.boards._boards.values())).sections[0].route
     for _ in range(3):
         hass.data[DATA_TRAINS].poll(route)
     await station.settle()
@@ -175,3 +175,32 @@ async def test_fichier_refuse(station, hass, old, new):
     station.pages.write_text(FILE.replace(old, new), encoding="utf-8")
     with pytest.raises(HomeAssistantError):
         await hass.services.async_call(DOMAIN, "reload", {}, blocking=True)
+
+
+async def test_next_train_sensor(hass, station, entry):
+    """Le capteur suit le premier train non parti, supprimé ou non, puis passe au suivant."""
+    station.freezer.move_to(at(6, 20))
+    late = connection(at(6, 37), delay=360, vehicle="IC 1")
+    station.answer(late, connection(at(6, 52), vehicle="IC 2"))
+    await station.load()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await station.settle()
+    sensors = [s for s in hass.states.async_all("sensor") if "canceled" in s.attributes]
+    assert len(sensors) == 1
+    state = sensors[0]
+    assert dt_util.parse_datetime(state.state) == at(6, 37)
+    assert state.attributes["delay"] == 6
+    assert state.attributes["canceled"] is False
+    assert state.attributes["summary"].startswith("IC 1 · 06:37 · +6 min")
+
+    station.answer(
+        connection(at(6, 37), departure={"canceled": "1"}, vehicle="IC 1"), connection(at(6, 52), vehicle="IC 2")
+    )
+    await station.minute()
+    state = hass.states.get(state.entity_id)
+    assert state.attributes["canceled"] is True
+    assert "SUPPRIMÉ" in state.attributes["summary"]
+
+    station.freezer.move_to(at(6, 40))
+    await station.minute()
+    assert hass.states.get(state.entity_id).attributes["vehicle"] == "IC 2"
