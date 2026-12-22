@@ -1,7 +1,46 @@
 {
   "entity": {
-    "binary_sensor": {"screen_on": {"default": "mdi:television"}, "visible": {"default": "mdi:television-guide"}},
-    "sensor": {"page": {"default": "mdi:view-dashboard"}, "app_version": {"default": "mdi:tag"}}
+    "binary_sensor": {
+      "screen_on": {
+        "default": "mdi:television"
+      },
+      "visible": {
+        "default": "mdi:television-guide"
+      }
+    },
+    "sensor": {
+      "page": {
+        "default": "mdi:view-dashboard"
+      },
+      "app_version": {
+        "default": "mdi:tag"
+      }
+    }
   },
-  "services": {"reload": {"service": "mdi:reload"}}
+  "services": {
+    "reload": {
+      "service": "mdi:reload"
+    },
+    "show_page": {
+      "service": "mdi:television-guide"
+    },
+    "exit": {
+      "service": "mdi:exit-to-app"
+    },
+    "notify": {
+      "service": "mdi:message-badge"
+    },
+    "dismiss": {
+      "service": "mdi:message-off"
+    },
+    "ask": {
+      "service": "mdi:chat-question"
+    },
+    "set_indicator": {
+      "service": "mdi:tag-plus"
+    },
+    "remove_indicator": {
+      "service": "mdi:tag-remove"
+    }
+  }
 }

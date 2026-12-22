@@ -11,21 +11,28 @@ from homeassistant.const import CONF_NAME, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
-from .const import CONF_TOKEN, DOMAIN, PAGES_DIR
+from .actions import async_register_actions
+from .const import CONF_TOKEN, DATA_QUESTIONS, DOMAIN, PAGES_DIR
+from .questions import Questions
 from .server import TvServer
 from .television import Television
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
+STORAGE_VERSION = 1
+
 type TvConfigEntry = ConfigEntry[Television]
 
 
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     hass.data[DOMAIN] = {}
+    hass.data[DATA_QUESTIONS] = Questions()
+    async_register_actions(hass)
 
     async def reload_pages(_call: ServiceCall) -> None:
         errors = []
@@ -41,12 +48,21 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     return True
 
 
+def _store(hass: HomeAssistant, entry: TvConfigEntry) -> Store[dict]:
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: TvConfigEntry) -> None:
+    await _store(hass, entry).async_remove()
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: TvConfigEntry) -> bool:
     name = entry.data[CONF_NAME]
     path = Path(hass.config.path(PAGES_DIR, f"{slugify(name)}.yaml"))
-    television = Television(hass, zlib.crc32(entry.entry_id.encode()) & 0x7FFFFFFF, name, path)
+    tv_id = zlib.crc32(entry.entry_id.encode()) & 0x7FFFFFFF
+    television = Television(hass, tv_id, name, path, hass.data[DATA_QUESTIONS], _store(hass, entry))
     try:
-        await television.async_load()
+        await television.async_start()
     except HomeAssistantError as err:
         raise ConfigEntryError(str(err)) from err
 

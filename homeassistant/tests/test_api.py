@@ -149,11 +149,6 @@ async def test_state(hass, api):
     assert (await api.post("state", json={"appVersion": " "}))[0] == 400
 
 
-async def test_answer_et_image_absents(api):
-    assert (await api.post("answer", json={"id": 1}))[0] == 404
-    assert (await api.get("image", id="x"))[0] == 404
-
-
 async def test_retrait(hass, api, entry):
     waiting = asyncio.create_task(api.get("changes", since=(await api.get("changes"))[1]["since"]))
     await asyncio.sleep(0.05)

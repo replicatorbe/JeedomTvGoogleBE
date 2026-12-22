@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 DOMAIN = "tv_maison"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+DATA_QUESTIONS = "tv_maison_questions"
 
 CONF_TOKEN = "token"
 DEFAULT_PORT = 8124
 PAGES_DIR = "tv_maison"
+VIDEOS_FILE = "_videos.yaml"
 
 # Le chemin et l'en-tête sont ceux du contrat (docs/api.md) : l'application les impose.
 API_PATH = "/plugins/jeetvbe/core/php/api.php"

@@ -135,15 +135,25 @@ class TvServer:
             since = parse_since(request.query.get("since"))
         except ValueError as err:
             raise BadRequest("Paramètre « since » invalide") from err
-        return _reply(200, await television.changes(since))
+
+        def connected() -> bool:
+            return request.transport is not None and not request.transport.is_closing()
+
+        return _reply(200, await television.changes(since, connected))
 
     async def _state(self, request: web.Request, television: Television) -> web.Response:
         television.apply_state(await _body(request, "state", empty_allowed=True))
         return _reply(200, {"ok": True})
 
-    async def _answer(self, request: web.Request, _television: Television) -> web.Response:
-        await _body(request, "answer")
-        return _error(404, "Question expirée")
+    async def _answer(self, request: web.Request, television: Television) -> web.Response:
+        body = await _body(request, "answer")
+        question, answer = television.questions.answer(television.id, body.get("ask"), body.get("answer"))
+        _LOGGER.info("%s : réponse « %s » à la question %s", television.name, answer, question.token[:8])
+        return _reply(200, {"ok": True})
 
-    async def _image(self, _request: web.Request, _television: Television) -> web.Response:
-        return _error(404, "Image inconnue ou expirée")
+    async def _image(self, request: web.Request, television: Television) -> web.Response:
+        picture = television.pictures.get(request.query.get("id", ""))
+        if picture is None:
+            return _error(404, "Image inconnue ou expirée")
+        headers = {"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"}
+        return web.Response(body=picture.content, content_type=picture.mime, headers=headers)

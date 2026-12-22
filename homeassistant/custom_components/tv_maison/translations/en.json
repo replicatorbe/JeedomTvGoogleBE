@@ -53,6 +53,205 @@
     "reload": {
       "name": "Reload pages",
       "description": "Reads the page files of every TV again."
+    },
+    "show_page": {
+      "name": "Show a page",
+      "description": "Shows a tile page on a TV.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device."
+        },
+        "page": {
+          "name": "Page",
+          "description": "Page name or id."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Back to the programme after this time; 0: stay."
+        }
+      }
+    },
+    "exit": {
+      "name": "Leave",
+      "description": "Closes the pages and returns to the TV programme.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device."
+        }
+      }
+    },
+    "notify": {
+      "name": "Notify",
+      "description": "Shows a message over the programme.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device. Empty: every TV that is on and accepts broadcasts."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message."
+        },
+        "image": {
+          "name": "Image",
+          "description": "Camera, image entity, allowed file or local network address."
+        },
+        "video": {
+          "name": "Video",
+          "description": "Camera, source named in _videos.yaml or stream address."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Material Design icon."
+        },
+        "icon_color": {
+          "name": "Icon colour",
+          "description": "#RRGGBB"
+        },
+        "corner": {
+          "name": "Corner",
+          "description": "Corner."
+        },
+        "duration": {
+          "name": "Display time",
+          "description": "Display time."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "A notification with the same tag replaces the previous one."
+        }
+      }
+    },
+    "dismiss": {
+      "name": "Dismiss a notification",
+      "description": "Removes the notification with this tag.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device. Empty: every TV that is on and accepts broadcasts."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "A notification with the same tag replaces the previous one."
+        }
+      }
+    },
+    "ask": {
+      "name": "Ask",
+      "description": "Asks a question and waits for the answer. Returns result (answered, timeout, no_tv, replaced), answer and tv.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device. Empty: every TV that is on and accepts broadcasts."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message."
+        },
+        "answers": {
+          "name": "Answers",
+          "description": "1 to 20 choices."
+        },
+        "timeout": {
+          "name": "Timeout",
+          "description": "Time left to answer."
+        },
+        "image": {
+          "name": "Image",
+          "description": "Camera, image entity, allowed file or local network address."
+        },
+        "video": {
+          "name": "Video",
+          "description": "Camera, source named in _videos.yaml or stream address."
+        }
+      }
+    },
+    "set_indicator": {
+      "name": "Set an indicator",
+      "description": "Adds or replaces an indicator in the status bar.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device. Empty: every TV that is on and accepts broadcasts."
+        },
+        "id": {
+          "name": "Identifier",
+          "description": "Identifier."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Material Design icon."
+        },
+        "text": {
+          "name": "Text",
+          "description": "40 characters at most."
+        },
+        "icon_color": {
+          "name": "Icon colour",
+          "description": "#RRGGBB"
+        },
+        "text_color": {
+          "name": "Text colour",
+          "description": "#RRGGBB"
+        },
+        "border_color": {
+          "name": "Border colour",
+          "description": "#RRGGBB"
+        },
+        "background_color": {
+          "name": "Background colour",
+          "description": "#RRGGBB"
+        },
+        "shape": {
+          "name": "Shape",
+          "description": "Shape."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Empty: until removed."
+        }
+      }
+    },
+    "remove_indicator": {
+      "name": "Remove an indicator",
+      "description": "Removes an indicator added by an automation.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Name or device. Empty: every TV that is on and accepts broadcasts."
+        },
+        "id": {
+          "name": "Identifier",
+          "description": "Identifier."
+        }
+      }
+    }
+  },
+  "selector": {
+    "corner": {
+      "options": {
+        "top_end": "Top right",
+        "top_start": "Top left",
+        "bottom_end": "Bottom right",
+        "bottom_start": "Bottom left"
+      }
+    },
+    "shape": {
+      "options": {
+        "circle": "Circle",
+        "rounded": "Rounded",
+        "rectangular": "Rectangle"
+      }
     }
   }
 }

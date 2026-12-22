@@ -1,4 +1,4 @@
-"""Une TV : ses pages, ses valeurs, l'attente longue de `changes` et l'état qu'elle signale."""
+"""Une TV : ses pages, ses valeurs, ses ordres, sa barre d'état, l'attente de `changes` et l'état qu'elle signale."""
 
 from __future__ import annotations
 
@@ -13,13 +13,25 @@ from typing import Any
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import (
+    TrackTemplate,
+    TrackTemplateResult,
+    TrackTemplateResultInfo,
+    async_call_later,
+    async_track_state_change_event,
+    async_track_template_result,
+)
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.template import Template
 from homeassistant.util.yaml import load_yaml_dict
 
 from . import layout as rules
+from . import status as bars
 from .changes import Clock, Tracker
 from .const import DOMAIN, EXEC_WAIT_SECONDS, LONGPOLL_SECONDS, ONLINE_SECONDS
 from .entities import Entities
+from .orders import OrderQueue, Pictures
+from .questions import Questions
 
 _LOGGER = logging.getLogger(__name__)
 _UNPRINTABLE = re.compile(r"[\x00-\x1f\x7f]")
@@ -38,7 +50,9 @@ def _flag(value: Any) -> bool | None:
 
 
 class Television:
-    def __init__(self, hass: HomeAssistant, tv_id: int, name: str, path: Path) -> None:
+    def __init__(
+        self, hass: HomeAssistant, tv_id: int, name: str, path: Path, questions: Questions, store: Store[dict[str, Any]]
+    ) -> None:
         self.hass = hass
         self.id = tv_id
         self.name = name
@@ -56,6 +70,17 @@ class Television:
         self._layout: dict[str, Any] = {}
         self._revision_at = self._clock.last
         self._layout_at: float | None = None
+        self.pictures = Pictures()
+        self.questions = questions
+        self._orders = OrderQueue()
+        self._bar: bars.Bar | None = None
+        self._store = store
+        self._temporary = bars.Temporary()
+        self._rendered: dict[str, Any] = {}
+        self._templates: TrackTemplateResultInfo | None = None
+        self._expiry_timer: Callable[[], None] | None = None
+        self._status: dict[str, Any] | None = None
+        self._status_at = 0.0
         self._poll = 0
         self._wake = asyncio.Event()
         self._unsubscribe: Callable[[], None] | None = None
@@ -63,14 +88,21 @@ class Television:
 
     # --- configuration ------------------------------------------------------
 
+    async def async_start(self) -> None:
+        self._temporary = bars.Temporary(await self._store.async_load())
+        await self.async_load()
+
     async def async_load(self) -> None:
         """Lit le fichier des pages. En cas d'erreur, les pages déjà servies restent en place."""
         try:
             raw = await self.hass.async_add_executor_job(self._read_file)
             config = rules.parse_config(raw)
+            bar = bars.parse_status(raw.get("status"))
+            templates = self._parse_templates(bar)
         except rules.ConfigError as err:
             raise HomeAssistantError(f"{self.path.name} : {err}") from err
         self._apply(config)
+        self._apply_bar(bar, templates)
 
     def _read_file(self) -> dict[str, Any]:
         if not self.path.exists():
@@ -125,6 +157,89 @@ class Television:
         if changed or static:
             self._notify()
 
+    # --- barre d'état -------------------------------------------------------
+
+    def _parse_templates(self, bar: bars.Bar | None) -> list[Template]:
+        found = {
+            raw for item in (bar.indicators if bar else ()) for raw in item.fields.values() if bars.is_template(raw)
+        }
+        templates = [Template(raw, self.hass) for raw in sorted(found)]
+        for template in templates:
+            try:
+                template.ensure_valid()
+            except HomeAssistantError as err:
+                raise rules.ConfigError(f"status : modèle « {template.template} » invalide : {err}") from err
+        return templates
+
+    @callback
+    def _apply_bar(self, bar: bars.Bar | None, templates: list[Template]) -> None:
+        if self._templates:
+            self._templates.async_remove()
+            self._templates = None
+        self._bar = bar
+        self._rendered = {}
+        if templates:
+            self._templates = async_track_template_result(
+                self.hass, [TrackTemplate(template, None) for template in templates], self._on_templates
+            )
+            self._templates.async_refresh()
+        self._refresh_status()
+
+    @callback
+    def _on_templates(self, _event: Event[Any] | None, updates: list[TrackTemplateResult]) -> None:
+        for update in updates:
+            failed = isinstance(update.result, HomeAssistantError)
+            if failed:
+                _LOGGER.warning("%s : indicateur en erreur : %s", self.name, update.result)
+            self._rendered[update.template.template] = None if failed else update.result
+        self._refresh_status()
+
+    @callback
+    def _refresh_status(self, _now: Any = None) -> None:
+        """Recalcule la barre ; la TV n'est prévenue que si ce qu'elle montre change."""
+        if self._expiry_timer:
+            self._expiry_timer()
+            self._expiry_timer = None
+        if self._temporary.purge(time.time()):
+            self._save_temporary()
+        if (expiry := self._temporary.next_expiry()) is not None:
+            delay = max(0.1, expiry - time.time())
+            self._expiry_timer = async_call_later(self.hass, delay, self._refresh_status)
+        status = bars.build(self._bar, self._temporary, self._rendered.get)
+        if status != self._status:
+            self._status = status
+            self._status_at = self._clock.tick()
+            self._notify()
+
+    def _save_temporary(self) -> None:
+        self._store.async_delay_save(lambda: self._temporary.items, 1)
+
+    @callback
+    def set_indicator(self, key: str, item: dict[str, Any], expires: float | None) -> None:
+        self._temporary.put(key, item, expires)
+        self._save_temporary()
+        self._refresh_status()
+
+    @callback
+    def remove_indicator(self, key: str) -> None:
+        if self._temporary.remove(key):
+            self._save_temporary()
+            self._refresh_status()
+
+    # --- ordres -------------------------------------------------------------
+
+    @property
+    def reachable(self) -> bool:
+        """En ligne et écran allumé : une notification y sera vue maintenant."""
+        return self.online and self.reported.get("screenOn") is True
+
+    @callback
+    def push(self, order: dict[str, Any], until: float | None = None) -> None:
+        """Met un ordre en file. Le journal n'en montre que le type : il peut porter une adresse avec identifiants."""
+        numbered = self._orders.push(order, until)
+        _LOGGER.debug("%s : ordre %s « %s »", self.name, numbered["id"], numbered["type"])
+        self._notify()
+
     def _notify(self) -> None:
         """Réveille les attentes en cours."""
         self._wake.set()
@@ -135,24 +250,32 @@ class Television:
     @callback
     def layout(self) -> dict[str, Any]:
         self._layout_at = self._clock.last
-        return rules.build_layout(self.config, self._built.__getitem__)
+        layout = rules.build_layout(self.config, self._built.__getitem__)
+        if self._status is not None:
+            layout["status"] = self._status
+        return layout
 
-    async def changes(self, since: float | None) -> dict[str, Any]:
-        """Attente longue. Une requête plus récente de la même TV met fin à celle-ci."""
+    async def changes(self, since: float | None, connected: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Attente longue. Une requête plus récente de la même TV met fin à celle-ci.
+
+        `connected` évite de remettre un ordre, livré une seule fois, à une connexion déjà coupée.
+        """
         self._poll += 1
         poll = self._poll
         self._notify()
         if since is None:
             # Repartir du dernier layout : un changement survenu depuis n'est pas perdu.
-            return self._answer([], self._clock.last if self._layout_at is None else self._layout_at)
+            cursor = self._clock.last if self._layout_at is None else self._layout_at
+            return self._answer([], cursor, commands=self._orders.take())
         since = min(since, self._clock.last)
         loop = self.hass.loop
         deadline = loop.time() + LONGPOLL_SECONDS
-        while poll == self._poll:
+        while poll == self._poll and connected():
             wake = self._wake
             changes = self._tracker.since(since)
-            if changes or self._revision_at > since:
-                return self._answer(changes, self._clock.last)
+            status_changed = self._status_at > since
+            if changes or status_changed or self._revision_at > since or self._orders:
+                return self._answer(changes, self._clock.last, status_changed, self._orders.take())
             remaining = deadline - loop.time()
             if remaining <= 0:
                 break
@@ -163,8 +286,22 @@ class Television:
                 continue
         return self._answer([], since)
 
-    def _answer(self, changes: list[dict[str, Any]], cursor: float) -> dict[str, Any]:
-        return {"since": cursor, "revision": self._layout.get("revision", ""), "changes": changes, "commands": []}
+    def _answer(
+        self,
+        changes: list[dict[str, Any]],
+        cursor: float,
+        status_changed: bool = False,
+        commands: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        answer = {
+            "since": cursor,
+            "revision": self._layout.get("revision", ""),
+            "changes": changes,
+            "commands": commands or [],
+        }
+        if status_changed:
+            answer["status"] = self._status  # null : la barre est retirée
+        return answer
 
     async def execute(self, tile_id: str, action: str, value: Any) -> dict[str, Any]:
         """Exécute l'action d'une tuile. Lève ActionError (404, 422, 400) ou l'erreur de Home Assistant."""
@@ -236,7 +373,11 @@ class Television:
     def close(self) -> None:
         self._poll += 1
         self._notify()
-        for cancel in (self._unsubscribe, self._offline_timer):
+        self.questions.drop(self.id)
+        for cancel in (self._unsubscribe, self._offline_timer, self._expiry_timer):
             if cancel:
                 cancel()
-        self._unsubscribe = self._offline_timer = None
+        self._unsubscribe = self._offline_timer = self._expiry_timer = None
+        if self._templates:
+            self._templates.async_remove()
+            self._templates = None

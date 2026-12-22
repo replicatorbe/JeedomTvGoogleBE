@@ -53,6 +53,205 @@
     "reload": {
       "name": "Recharger les pages",
       "description": "Relit les fichiers de pages de toutes les TV."
+    },
+    "show_page": {
+      "name": "Afficher une page",
+      "description": "Affiche une page de tuiles sur une TV.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil."
+        },
+        "page": {
+          "name": "Page",
+          "description": "Nom ou id de la page."
+        },
+        "duration": {
+          "name": "Durée",
+          "description": "Retour au programme après ce délai ; 0 : sans retour."
+        }
+      }
+    },
+    "exit": {
+      "name": "Rendre la main",
+      "description": "Ferme les pages et revient au programme TV.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil."
+        }
+      }
+    },
+    "notify": {
+      "name": "Notifier",
+      "description": "Affiche un message par-dessus le programme.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil. Vide : toutes les TV allumées qui acceptent les diffusions."
+        },
+        "title": {
+          "name": "Titre",
+          "description": "Titre."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message."
+        },
+        "image": {
+          "name": "Image",
+          "description": "Caméra, entité image, fichier autorisé ou adresse du réseau local."
+        },
+        "video": {
+          "name": "Vidéo",
+          "description": "Caméra, source nommée dans _videos.yaml ou adresse du flux."
+        },
+        "icon": {
+          "name": "Icône",
+          "description": "Icône Material Design."
+        },
+        "icon_color": {
+          "name": "Couleur de l'icône",
+          "description": "#RRGGBB"
+        },
+        "corner": {
+          "name": "Coin",
+          "description": "Coin."
+        },
+        "duration": {
+          "name": "Durée d'affichage",
+          "description": "Durée d'affichage."
+        },
+        "tag": {
+          "name": "Étiquette",
+          "description": "Une notification de même étiquette remplace la précédente."
+        }
+      }
+    },
+    "dismiss": {
+      "name": "Retirer une notification",
+      "description": "Retire la notification qui porte cette étiquette.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil. Vide : toutes les TV allumées qui acceptent les diffusions."
+        },
+        "tag": {
+          "name": "Étiquette",
+          "description": "Une notification de même étiquette remplace la précédente."
+        }
+      }
+    },
+    "ask": {
+      "name": "Demander",
+      "description": "Pose une question et attend la réponse. Rend result (answered, timeout, no_tv, replaced), answer et tv.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil. Vide : toutes les TV allumées qui acceptent les diffusions."
+        },
+        "title": {
+          "name": "Titre",
+          "description": "Titre."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message."
+        },
+        "answers": {
+          "name": "Réponses",
+          "description": "1 à 20 choix."
+        },
+        "timeout": {
+          "name": "Délai",
+          "description": "Temps laissé pour répondre."
+        },
+        "image": {
+          "name": "Image",
+          "description": "Caméra, entité image, fichier autorisé ou adresse du réseau local."
+        },
+        "video": {
+          "name": "Vidéo",
+          "description": "Caméra, source nommée dans _videos.yaml ou adresse du flux."
+        }
+      }
+    },
+    "set_indicator": {
+      "name": "Ajouter un indicateur",
+      "description": "Ajoute ou remplace un indicateur dans la barre d'état.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil. Vide : toutes les TV allumées qui acceptent les diffusions."
+        },
+        "id": {
+          "name": "Identifiant",
+          "description": "Identifiant."
+        },
+        "icon": {
+          "name": "Icône",
+          "description": "Icône Material Design."
+        },
+        "text": {
+          "name": "Texte",
+          "description": "40 caractères au plus."
+        },
+        "icon_color": {
+          "name": "Couleur de l'icône",
+          "description": "#RRGGBB"
+        },
+        "text_color": {
+          "name": "Couleur du texte",
+          "description": "#RRGGBB"
+        },
+        "border_color": {
+          "name": "Couleur de la bordure",
+          "description": "#RRGGBB"
+        },
+        "background_color": {
+          "name": "Couleur du fond",
+          "description": "#RRGGBB"
+        },
+        "shape": {
+          "name": "Forme",
+          "description": "Forme."
+        },
+        "duration": {
+          "name": "Durée",
+          "description": "Vide : jusqu'à son retrait."
+        }
+      }
+    },
+    "remove_indicator": {
+      "name": "Retirer un indicateur",
+      "description": "Retire un indicateur ajouté par une automatisation.",
+      "fields": {
+        "tv": {
+          "name": "TV",
+          "description": "Nom ou appareil. Vide : toutes les TV allumées qui acceptent les diffusions."
+        },
+        "id": {
+          "name": "Identifiant",
+          "description": "Identifiant."
+        }
+      }
+    }
+  },
+  "selector": {
+    "corner": {
+      "options": {
+        "top_end": "En haut à droite",
+        "top_start": "En haut à gauche",
+        "bottom_end": "En bas à droite",
+        "bottom_start": "En bas à gauche"
+      }
+    },
+    "shape": {
+      "options": {
+        "circle": "Cercle",
+        "rounded": "Arrondi",
+        "rectangular": "Rectangle"
+      }
     }
   }
 }

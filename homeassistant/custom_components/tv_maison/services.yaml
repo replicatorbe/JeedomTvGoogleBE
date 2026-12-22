@@ -1,1 +1,66 @@
 reload:
+
+show_page:
+  fields:
+    tv: &tv_required
+      required: true
+      selector: &tv
+        device: {integration: tv_maison, multiple: true}
+    page: {required: true, example: Accueil, selector: {text: }}
+    duration:
+      default: 30
+      selector: {number: {min: 0, max: 86400, unit_of_measurement: s, mode: box}}
+
+exit:
+  fields:
+    tv: *tv_required
+
+notify:
+  fields:
+    tv: &tv_optional
+      selector: *tv
+    title: {selector: {text: }}
+    message: {selector: {text: {multiline: true}}}
+    image: &image {example: camera.entree, selector: {text: }}
+    video: &video {example: camera.entree, selector: {text: }}
+    icon: {example: "mdi:bell", selector: {icon: }}
+    icon_color: &color {example: "#FFA726", selector: {text: }}
+    corner:
+      selector: {select: {translation_key: corner, options: [top_end, top_start, bottom_end, bottom_start]}}
+    duration: {selector: {number: {min: 3, max: 120, unit_of_measurement: s}}}
+    tag: &id {example: lave_linge, selector: {text: }}
+
+dismiss:
+  fields:
+    tv: *tv_optional
+    tag: &id_required {required: true, example: lave_linge, selector: {text: }}
+
+ask:
+  fields:
+    tv: *tv_optional
+    title: {selector: {text: }}
+    message: {required: true, selector: {text: {multiline: true}}}
+    answers: {required: true, example: '["Ouvrir", "Ignorer"]', selector: {text: {multiple: true}}}
+    timeout:
+      default: 300
+      selector: {number: {min: 5, max: 3600, unit_of_measurement: s, mode: box}}
+    image: *image
+    video: *video
+
+set_indicator:
+  fields:
+    tv: *tv_optional
+    id: *id_required
+    icon: {example: "mdi:washing-machine", selector: {icon: }}
+    text: {selector: {text: }}
+    icon_color: *color
+    text_color: *color
+    border_color: *color
+    background_color: *color
+    shape: {selector: {select: {translation_key: shape, options: [circle, rounded, rectangular]}}}
+    duration: {selector: {duration: {enable_day: true}}}
+
+remove_indicator:
+  fields:
+    tv: *tv_optional
+    id: *id_required
