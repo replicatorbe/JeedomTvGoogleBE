@@ -46,3 +46,11 @@ pages:
     tiles:
       - {id: consigne, type: slider, name: Consigne, icon: thermostat, entity: input_number.consigne, unit: "°C"}
       - {id: mode, type: select, name: Mode, icon: fan, entity: input_select.mode}
+
+  - id: trains
+    name: Trains
+    type: board
+    hidden: true # ouverte par une automatisation, avec tv_maison.show_page ou tv_maison.info
+    trains:
+      - {from: Namur, to: Bruxelles-Central, start: "06:30", end: "08:30", days: [mon, tue, wed, thu, fri]}
+    weather: weather.maison

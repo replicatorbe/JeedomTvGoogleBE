@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 DOMAIN = "tv_maison"
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DATA_QUESTIONS = "tv_maison_questions"
 DATA_LOCK = "tv_maison_lock"
+DATA_TRAINS = "tv_maison_trains"
+SIGNAL_TRAINS = "tv_maison_trains"
 
 CONF_TOKEN = "token"
 DEFAULT_PORT = 8124

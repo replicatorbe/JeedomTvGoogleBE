@@ -111,6 +111,8 @@ class Page:
     name: str
     tiles: tuple[Tile, ...]
     hidden: bool = False
+    # Page `board` : réglages bruts des trains et de la météo, lus par boards.py. None : page de tuiles.
+    board: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +237,7 @@ def _entity(raw: Any, where: str) -> str:
     return raw
 
 
-def _ref(raw: Any, where: str) -> Ref | None:
+def entity_ref(raw: Any, where: str) -> Ref | None:
     if raw is None:
         return None
     if isinstance(raw, str):
@@ -325,7 +327,7 @@ def _tile(raw: Any, default_id: str, used: set[str], where: str) -> Tile:
         max=high,
         step=step,
         entity=None if block.get("entity") is None else _entity(block["entity"], where),
-        state=_ref(block.get("state"), f"{where} state"),
+        state=entity_ref(block.get("state"), f"{where} state"),
         actions=_actions(block.get("actions"), tile_type, f"{where} actions"),
         labels={yaml_text(k): yaml_text(v) for k, v in mapping(block.get("labels") or {}, where).items()},
         choices=_choices(block.get("choices"), f"{where} choices"),
@@ -348,7 +350,11 @@ def parse_config(raw: Any) -> Config:
     for rank, raw_page in enumerate(limited_list(root.get("pages"), "pages", MAX_PAGES), 1):
         where = f"Page {rank}"
         block = mapping(raw_page, where)
-        known_keys(block, {"id", "name", "hidden", "tiles"}, where)
+        kind = block.get("type", "tiles")
+        if kind not in ("tiles", "board"):
+            raise ConfigError(f"{where} : type « {kind} » inconnu (tiles ou board)")
+        own = {"trains", "weather"} if kind == "board" else {"tiles"}
+        known_keys(block, {"id", "name", "type", "hidden", *own}, where)
         page_id = _id(block.get("id"), f"p{rank}", page_ids, where)
         hidden = block.get("hidden", False)
         if not isinstance(hidden, bool):
@@ -357,14 +363,15 @@ def parse_config(raw: Any) -> Config:
             _tile(raw_tile, f"p{rank}t{index}", item_ids, f"{where}, tuile {index}")
             for index, raw_tile in enumerate(limited_list(block.get("tiles"), f"{where} tiles", MAX_TILES), 1)
         )
-        pages.append(Page(page_id, _name(block.get("name"), f"Page {rank}"), tiles, hidden))
+        board = {key: block.get(key) for key in sorted(own)} if kind == "board" else None
+        pages.append(Page(page_id, _name(block.get("name"), f"Page {rank}"), tiles, hidden, board))
 
     header: list[Tile] = []
     for rank, raw_item in enumerate(limited_list(root.get("header"), "header", MAX_HEADER), 1):
         where = f"Bandeau, élément {rank}"
         block = mapping(raw_item, where)
         known_keys(block, {"id", "label", "icon", "entity", "attribute", "unit", "labels"}, where)
-        ref = _ref({"entity": block.get("entity"), "attribute": block.get("attribute")}, where)
+        ref = entity_ref({"entity": block.get("entity"), "attribute": block.get("attribute")}, where)
         header.append(
             Tile(
                 id=_id(block.get("id"), f"h{rank}", item_ids, where),
@@ -451,14 +458,19 @@ def build_header(item: Tile, reading: Reading) -> dict[str, Any]:
     }
 
 
-def build_layout(config: Config, built: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
-    """Réponse de `layout`. `built` rend une tuile ou un élément du bandeau déjà construit."""
+def build_layout(
+    config: Config, built: Callable[[str], dict[str, Any]], boards: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Réponse de `layout`. `built` rend une tuile ou un élément du bandeau déjà construit ; `boards`, les tableaux."""
     pages = []
     for page in config.pages:
         entry: dict[str, Any] = {"id": page.id, "name": page.name}
         if page.hidden:
             entry["hidden"] = True
         entry["tiles"] = [built(tile.id) for tile in page.tiles]
+        if page.board is not None:
+            entry["type"] = "board"
+            entry["board"] = (boards or {}).get(page.id) or {"sections": []}
         pages.append(entry)
     layout: dict[str, Any] = {"schema": SCHEMA, "revision": ""}
     if config.keys:
@@ -466,12 +478,12 @@ def build_layout(config: Config, built: Callable[[str], dict[str, Any]]) -> dict
     if config.header:
         layout["header"] = [built(item.id) for item in config.header]
     layout["pages"] = pages
-    layout["revision"] = _revision(layout)
+    layout["revision"] = _revision(layout, {page.id: page.board for page in config.pages if page.board is not None})
     return layout
 
 
-def _revision(layout: dict[str, Any]) -> str:
-    """Empreinte de tout ce qui est servi, sauf les valeurs."""
+def _revision(layout: dict[str, Any], boards: dict[str, Any]) -> str:
+    """Empreinte de tout ce qui est servi, sauf les valeurs. Un tableau y entre par ses réglages, pas son contenu."""
 
     def bare(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [{key: value for key, value in item.items() if key != "value"} for item in items]
@@ -479,9 +491,9 @@ def _revision(layout: dict[str, Any]) -> str:
     static = {
         "keys": layout.get("keys"),
         "header": bare(layout.get("header", [])),
-        "pages": [{**page, "tiles": bare(page["tiles"])} for page in layout["pages"]],
+        "pages": [{**page, "tiles": bare(page["tiles"]), "board": boards.get(page["id"])} for page in layout["pages"]],
     }
-    return hashlib.sha1(json.dumps(static, sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:8]
+    return hashlib.sha1(json.dumps(static, sort_keys=True, default=str).encode(), usedforsecurity=False).hexdigest()[:8]
 
 
 # --- actions ----------------------------------------------------------------

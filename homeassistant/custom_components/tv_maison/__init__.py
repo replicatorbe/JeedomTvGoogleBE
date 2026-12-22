@@ -17,7 +17,8 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
 from .actions import async_register_actions
-from .const import CONF_TOKEN, DATA_LOCK, DATA_QUESTIONS, DOMAIN, PAGES_DIR
+from .const import CONF_TOKEN, DATA_LOCK, DATA_QUESTIONS, DATA_TRAINS, DOMAIN, PAGES_DIR
+from .irail import Irail
 from .questions import Questions
 from .server import TvServer
 from .television import Television
@@ -34,6 +35,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     hass.data[DOMAIN] = {}
     hass.data[DATA_QUESTIONS] = Questions()
     hass.data[DATA_LOCK] = asyncio.Lock()
+    hass.data[DATA_TRAINS] = Irail(hass)
     async_register_actions(hass)
 
     async def reload_pages(_call: ServiceCall) -> None:

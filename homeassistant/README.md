@@ -11,7 +11,7 @@ L'application n'est pas modifiée : sur la TV, seules l'adresse et la clé compt
 | Pages, commandes, valeurs en direct, état de la TV | fait, essayé avec l'application 0.14.0 sur émulateur |
 | Notifications, questions, images, vidéo, barre d'état | fait, essayé sur émulateur (la vidéo reste à essayer sur une vraie caméra) |
 | Présence, réveil, veille, infos de la maison | fait, essayé sur émulateur |
-| Trains et météo | à faire |
+| Trains et météo | fait, essayé sur émulateur |
 | Reprise des pages depuis Jeedom, écran de voiture | à faire |
 
 Une TV parle à un seul serveur : ne basculez pas une TV qui utilise encore une fonction « à faire ».
@@ -132,6 +132,39 @@ presence:
   quiet: {from: "22:30", to: "07:00"}
 ```
 
+## Trains et météo
+
+Une page `type: board` montre, comme en gare, les prochains départs de 1 à 3 trajets, avec la météo du jour en tête :
+
+```yaml
+pages:
+  - id: trains
+    name: Trains
+    type: board
+    hidden: true # absente des onglets : ouverte par `show_page`, `info` ou une touche de couleur
+    trains:
+      - from: Namur # nom ou identifiant de la gare chez iRail
+        to: Bruxelles-Central
+        title: Namur → Bruxelles # facultatif
+        start: "06:30" # créneau des trains montrés ; toute la journée par défaut
+        end: "08:30"
+        days: [mon, tue, wed, thu, fri] # tous les jours par défaut
+        threshold: 3 # retard, en minutes, à partir duquel il est signalé ; 5 par défaut
+        watch_before: 60 # minutes avant le créneau où la lecture passe à une par minute
+    weather:
+      entity: weather.maison
+      city: Namur
+      warning: binary_sensor.weather_warning_maison # facultatif : vigilances d'IRM KMI
+      rain: {entity: camera.radar_maison, attribute: hint} # facultatif : phrase sur la pluie à venir
+```
+
+- Les horaires viennent d'[iRail](https://docs.irail.be), service gratuit : une lecture par minute dans le créneau et son
+  avance, une par heure sinon, aucune de 1 h à 5 h. Plusieurs TV sur le même trajet partagent la même lecture. Seules les
+  gares, la date et l'heure sont envoyées.
+- Une fois le créneau passé, le tableau montre celui du prochain jour choisi.
+- En panne, les derniers horaires connus restent affichés, avec l'heure de leur lecture.
+- La météo fonctionne avec toute entité `weather`.
+
 ## Barre d'état
 
 Une petite barre reste affichée par-dessus les programmes. Elle se décrit dans le fichier de la TV, au bloc `status`
@@ -149,9 +182,10 @@ uv run --group test ruff check .
 ```
 
 `layout.py`, `changes.py`, `orders.py`, `questions.py`, `status.py`,
-`presence.py` et `infos.py` contiennent les règles, sans Home Assistant ; `entities.py` traduit les entités ;
+`presence.py`,
+`infos.py`, `trains.py` et `weather.py` contiennent les règles, sans Home Assistant ; `entities.py` traduit les entités ;
 `television.py` gère une TV ; `server.py` répond à
-l'application ; `home.py` décide quand montrer, allumer et mettre en veille ;
+l'application ; `irail.py` lit les horaires et `boards.py` assemble les tableaux ; `home.py` décide quand montrer, allumer et mettre en veille ;
 `actions.py` porte les actions et `media.py` les images et vidéos.
 
 Ce dossier reprend des règles du plugin `jeetvbe` et suit sa licence, AGPL-3.0.
