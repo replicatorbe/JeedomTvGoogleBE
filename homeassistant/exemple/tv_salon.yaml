@@ -9,6 +9,17 @@ keys: # touches de couleur : red, green, yellow, blue
   red: accueil
   green: chauffage
 
+status: # barre permanente par-dessus les programmes ; à retirer si elle n'est pas voulue
+  corner: bottom_start # bottom_end, top_start, top_end
+  clock: true
+  opacity: 85
+  indicators:
+    - {id: exterieur, icon: "mdi:thermometer", text: "{{ states('sensor.exterieur') }}°"}
+    - id: garage
+      icon: mdi:garage-open
+      icon_color: "#FFA726"
+      visible: "{{ is_state('input_boolean.garage', 'on') }}"
+
 pages:
   - id: accueil
     name: Accueil
