@@ -118,12 +118,18 @@ class Config:
     pages: tuple[Page, ...] = ()
     header: tuple[Tile, ...] = ()
     keys: dict[str, str] = field(default_factory=dict)
+    broadcast: bool = True
 
     def tile(self, tile_id: str) -> Tile | None:
         return next((tile for page in self.pages for tile in page.tiles if tile.id == tile_id), None)
 
     def page(self, page_id: str) -> Page | None:
         return next((page for page in self.pages if page.id == page_id), None)
+
+    def find_page(self, wanted: str) -> Page | None:
+        """Page désignée par son id, sinon par son nom, sans tenir compte des majuscules ni des accents."""
+        name = fold(wanted.strip())
+        return self.page(wanted.strip()) or next((page for page in self.pages if fold(page.name) == name), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,13 +191,13 @@ def is_on(value: str | None) -> bool:
 # --- configuration ----------------------------------------------------------
 
 
-def _mapping(raw: Any, where: str) -> dict[str, Any]:
+def mapping(raw: Any, where: str) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ConfigError(f"{where} : un bloc « clé: valeur » est attendu")
     return raw
 
 
-def _list(raw: Any, where: str, limit: int) -> list[Any]:
+def limited_list(raw: Any, where: str, limit: int) -> list[Any]:
     if raw is None:
         return []
     if not isinstance(raw, list):
@@ -201,7 +207,7 @@ def _list(raw: Any, where: str, limit: int) -> list[Any]:
     return raw
 
 
-def _known(raw: dict[Any, Any], allowed: set[str], where: str) -> None:
+def known_keys(raw: dict[Any, Any], allowed: set[str], where: str) -> None:
     unknown = sorted(str(key) for key in raw if key not in allowed)
     if unknown:
         raise ConfigError(f"{where} : clé inconnue « {unknown[0]} »")
@@ -234,8 +240,8 @@ def _ref(raw: Any, where: str) -> Ref | None:
         return None
     if isinstance(raw, str):
         return Ref(_entity(raw, where))
-    block = _mapping(raw, where)
-    _known(block, {"entity", "attribute"}, where)
+    block = mapping(raw, where)
+    known_keys(block, {"entity", "attribute"}, where)
     attribute = block.get("attribute")
     return Ref(_entity(block.get("entity"), where), None if attribute is None else str(attribute))
 
@@ -259,18 +265,18 @@ def _bound(raw: Any, where: str) -> int | float | None:
 
 def _actions(raw: Any, tile_type: str, where: str) -> dict[str, dict[str, Any]]:
     result: dict[str, dict[str, Any]] = {}
-    for key, value in _mapping(raw or {}, where).items():
+    for key, value in mapping(raw or {}, where).items():
         role = yaml_text(key)
         if role not in ACTIONS[tile_type]:
             raise ConfigError(f"{where} : action « {role} » impossible sur une tuile {tile_type}")
-        call = _mapping(value, f"{where} « {role} »")
-        _known(call, {"action", "target", "data"}, f"{where} « {role} »")
+        call = mapping(value, f"{where} « {role} »")
+        known_keys(call, {"action", "target", "data"}, f"{where} « {role} »")
         if not isinstance(call.get("action"), str) or not _ENTITY.fullmatch(call["action"]):
             raise ConfigError(f"{where} « {role} » : « action » doit être de la forme domaine.action")
         result[role] = {
             "action": call["action"],
-            "target": dict(_mapping(call.get("target") or {}, where)),
-            "data": dict(_mapping(call.get("data") or {}, where)),
+            "target": dict(mapping(call.get("target") or {}, where)),
+            "data": dict(mapping(call.get("data") or {}, where)),
         }
     return result
 
@@ -283,7 +289,7 @@ def _choices(raw: Any, where: str) -> tuple[tuple[str, str], ...]:
             raise ConfigError(f"{where} : {MAX_CHOICES} éléments au plus")
         pairs = [(yaml_text(key), yaml_text(label)) for key, label in raw.items()]
     else:
-        pairs = [(yaml_text(item), yaml_text(item)) for item in _list(raw, where, MAX_CHOICES)]
+        pairs = [(yaml_text(item), yaml_text(item)) for item in limited_list(raw, where, MAX_CHOICES)]
     return tuple(dict(pairs).items())
 
 
@@ -294,8 +300,8 @@ _TILE_KEYS = {
 
 
 def _tile(raw: Any, default_id: str, used: set[str], where: str) -> Tile:
-    block = _mapping(raw, where)
-    _known(block, _TILE_KEYS, where)
+    block = mapping(raw, where)
+    known_keys(block, _TILE_KEYS, where)
     tile_type = block.get("type", "info")
     if tile_type not in ACTIONS:
         raise ConfigError(f"{where} : type « {tile_type} » inconnu")
@@ -321,7 +327,7 @@ def _tile(raw: Any, default_id: str, used: set[str], where: str) -> Tile:
         entity=None if block.get("entity") is None else _entity(block["entity"], where),
         state=_ref(block.get("state"), f"{where} state"),
         actions=_actions(block.get("actions"), tile_type, f"{where} actions"),
-        labels={yaml_text(k): yaml_text(v) for k, v in _mapping(block.get("labels") or {}, where).items()},
+        labels={yaml_text(k): yaml_text(v) for k, v in mapping(block.get("labels") or {}, where).items()},
         choices=_choices(block.get("choices"), f"{where} choices"),
     )
     if tile.entity is None and tile.state is None and not tile.actions:
@@ -331,30 +337,33 @@ def _tile(raw: Any, default_id: str, used: set[str], where: str) -> Tile:
 
 def parse_config(raw: Any) -> Config:
     """Configuration lue dans le fichier d'une TV. Lève ConfigError, en français."""
-    root = _mapping(raw or {}, "Fichier")
-    _known(root, {"pages", "header", "keys"}, "Fichier")
+    root = mapping(raw or {}, "Fichier")
+    known_keys(root, {"pages", "header", "keys", "status", "broadcast"}, "Fichier")
+    broadcast = root.get("broadcast", True)
+    if not isinstance(broadcast, bool):
+        raise ConfigError("Fichier : « broadcast » vaut true ou false")
     page_ids: set[str] = set()
     item_ids: set[str] = set()
     pages: list[Page] = []
-    for rank, raw_page in enumerate(_list(root.get("pages"), "pages", MAX_PAGES), 1):
+    for rank, raw_page in enumerate(limited_list(root.get("pages"), "pages", MAX_PAGES), 1):
         where = f"Page {rank}"
-        block = _mapping(raw_page, where)
-        _known(block, {"id", "name", "hidden", "tiles"}, where)
+        block = mapping(raw_page, where)
+        known_keys(block, {"id", "name", "hidden", "tiles"}, where)
         page_id = _id(block.get("id"), f"p{rank}", page_ids, where)
         hidden = block.get("hidden", False)
         if not isinstance(hidden, bool):
             raise ConfigError(f"{where} : « hidden » vaut true ou false")
         tiles = tuple(
             _tile(raw_tile, f"p{rank}t{index}", item_ids, f"{where}, tuile {index}")
-            for index, raw_tile in enumerate(_list(block.get("tiles"), f"{where} tiles", MAX_TILES), 1)
+            for index, raw_tile in enumerate(limited_list(block.get("tiles"), f"{where} tiles", MAX_TILES), 1)
         )
         pages.append(Page(page_id, _name(block.get("name"), f"Page {rank}"), tiles, hidden))
 
     header: list[Tile] = []
-    for rank, raw_item in enumerate(_list(root.get("header"), "header", MAX_HEADER), 1):
+    for rank, raw_item in enumerate(limited_list(root.get("header"), "header", MAX_HEADER), 1):
         where = f"Bandeau, élément {rank}"
-        block = _mapping(raw_item, where)
-        _known(block, {"id", "label", "icon", "entity", "attribute", "unit", "labels"}, where)
+        block = mapping(raw_item, where)
+        known_keys(block, {"id", "label", "icon", "entity", "attribute", "unit", "labels"}, where)
         ref = _ref({"entity": block.get("entity"), "attribute": block.get("attribute")}, where)
         header.append(
             Tile(
@@ -364,16 +373,17 @@ def parse_config(raw: Any) -> Config:
                 icon=_icon(block.get("icon"), where),
                 unit=str(block.get("unit") or "").strip()[:MAX_UNIT],
                 state=ref,
-                labels={yaml_text(k): yaml_text(v) for k, v in _mapping(block.get("labels") or {}, where).items()},
+                labels={yaml_text(k): yaml_text(v) for k, v in mapping(block.get("labels") or {}, where).items()},
             )
         )
 
-    keys = _mapping(root.get("keys") or {}, "keys")
-    _known(keys, set(KEY_COLORS), "keys")
+    keys = mapping(root.get("keys") or {}, "keys")
+    known_keys(keys, set(KEY_COLORS), "keys")
     for color, page_id in keys.items():
         if page_id not in page_ids:
             raise ConfigError(f"keys : la page « {page_id} » ({color}) n'existe pas")
-    return Config(tuple(pages), tuple(header), {color: keys[color] for color in KEY_COLORS if color in keys})
+    colors = {color: keys[color] for color in KEY_COLORS if color in keys}
+    return Config(tuple(pages), tuple(header), colors, broadcast)
 
 
 # --- pages servies ----------------------------------------------------------
