@@ -8,16 +8,12 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.util import slugify
 
 from . import TvConfigEntry
 from . import trains as rules
-from .const import SIGNAL_TRAINS
-from .entity import TvEntity
+from .entity import RouteEntity, TvEntity
 from .presence import WOKE_BY_HOME
-from .television import Television
 
 
 async def async_setup_entry(
@@ -31,7 +27,10 @@ async def async_setup_entry(
             TvWokeBy(entry.entry_id, tv, "woke_by"),
             TvForeground(entry.entry_id, tv, "foreground"),
             TvInfos(entry.entry_id, tv, "active_infos"),
-            *(NextTrain(entry.entry_id, tv, ends, section.title) for ends, section in tv.boards.sections.items()),
+            *(
+                NextTrain(entry.entry_id, tv, "next_train", ends, section.title)
+                for ends, section in tv.boards.sections.items()
+            ),
         ]
     )
 
@@ -85,37 +84,22 @@ class TvInfos(TvEntity, SensorEntity):
         return len(self._tv.home.infos.items)
 
 
-class NextTrain(TvEntity, SensorEntity):
-    """Départ prévu du prochain train d'un trajet ; retard, voie et suppression en attributs."""
+class NextTrain(RouteEntity, SensorEntity):
+    """Départ prévu du prochain train d'un trajet, même supprimé ; le reste en attributs."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    # Un train parti doit laisser la place au suivant, même sans nouvelle lecture d'iRail.
-    _attr_should_poll = True
-
-    def __init__(self, entry_id: str, television: Television, ends: tuple[str, str], title: str) -> None:
-        super().__init__(entry_id, television, "next_train")
-        self._ends = ends
-        self._attr_unique_id = f"{entry_id}_next_train_{slugify(' '.join(ends))}"
-        self._attr_translation_placeholders = {"route": title}
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_TRAINS, self.async_write_ha_state))
-
-    @property
-    def available(self) -> bool:
-        return self._tv.boards.next_train(self._ends)[0]
 
     @property
     def native_value(self) -> datetime | None:
-        train = self._tv.boards.next_train(self._ends)[1]
-        return train.time if train else None
+        state = self._route[1]
+        return state.trains[0].time if state and state.trains else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        train = self._tv.boards.next_train(self._ends)[1]
-        if train is None:
+        state = self._route[1]
+        if state is None or not state.trains:
             return {}
+        train, other = state.trains[0], state.fallback
         return {
             "vehicle": train.vehicle,
             "direction": train.direction,
@@ -124,4 +108,12 @@ class NextTrain(TvEntity, SensorEntity):
             "platform": train.platform,
             "platform_changed": train.platform_changed,
             "summary": rules.summary(train),
+            "real": train.real.strftime("%H:%M"),
+            "arrival": train.arrival.strftime("%H:%M") if train.arrival else "",
+            "duration": round(train.duration / 60),
+            "transfers": train.transfers,
+            "occupancy": train.occupancy,
+            "fallback": rules.summary(other) if other else "",
+            "fallback_time": other.time.isoformat() if other else None,
+            "fallback_vehicle": other.vehicle if other else "",
         }

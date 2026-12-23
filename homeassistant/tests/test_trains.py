@@ -182,3 +182,45 @@ def test_changement_d_heure():
     now = datetime(2026, 3, 28, 20, 0, tzinfo=TZ)
     slot = t.slots(section(days=["sun"]).route, now)[0]
     assert slot.start.isoformat() == "2026-03-29T06:30:00+02:00"
+
+
+def test_etat_du_trajet():
+    now = at("06:35")
+    arrival = {"time": str(int(at("07:02").timestamp())), "delay": "120", "canceled": "0"}
+    items = [
+        connection(at("06:31"), "IC 0"),
+        connection(at("06:37"), "IC 1", 240, arrival=arrival, departure={"occupancy": {"name": "low"}}),
+        connection(at("06:44"), "IC 2", departure={"canceled": "1"}),
+        connection(at("06:52"), "P 3", 60, alerts={"alert": {"header": "Travaux"}}),
+    ]
+    sec = section()
+    state = t.overview(sec, read(items, now, sec), [("Incident", "ville a")], now)
+    assert [train.vehicle for train in state.trains] == ["IC 1", "IC 2", "P 3"]
+    assert (state.fallback.vehicle, state.late, state.canceled, state.worst, state.disturbed) == ("P 3", 2, 1, 4, True)
+    assert state.alerts == ("P 3 : Travaux", "Incident")
+    assert (state.trains[0].arrival, state.trains[0].occupancy) == (at("07:04"), "Faible")
+
+
+@pytest.mark.parametrize(
+    ("departure", "delay", "expected"),
+    [({}, 0, False), ({}, 120, False), ({}, 180, True), ({"platforminfo": {"normal": "0"}}, 0, True)],
+)
+def test_trajet_perturbe(departure, delay, expected):
+    now, sec = at("06:35"), section()
+    reading = read([connection(at("06:37"), delay=delay, departure=departure)], now, sec)
+    state = t.overview(sec, reading, [("Incident", "ville a")], now)
+    assert (state.disturbed, state.fallback) == (expected, None)
+
+
+def test_sans_train():
+    sec = section()
+    state = t.overview(sec, t.Reading(), [], at("06:35"))
+    assert (state.trains, state.fallback, state.disturbed, state.worst) == ([], None, False, 0)
+
+
+def test_lecture_demandee():
+    now = at("06:35")
+    assert t.may_force(t.Reading(), now)
+    assert not t.may_force(t.Reading(read_at=now - timedelta(seconds=10)), now)
+    assert t.may_force(t.Reading(read_at=now - timedelta(seconds=20)), now)
+    assert not t.may_force(t.Reading(failed_at=now - timedelta(seconds=5)), now)

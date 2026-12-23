@@ -47,6 +47,9 @@
       },
       "playing": {
         "name": "Playing"
+      },
+      "route_disturbed": {
+        "name": "Disturbed {route}"
       }
     },
     "sensor": {
@@ -79,6 +82,9 @@
       },
       "sleep_if_free": {
         "name": "Sleep if free"
+      },
+      "refresh_trains": {
+        "name": "Refresh trains"
       }
     }
   },

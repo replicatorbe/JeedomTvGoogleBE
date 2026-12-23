@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -153,14 +154,20 @@ class Boards:
             for section in board.sections
         }
 
-    def next_train(self, ends: tuple[str, str]) -> tuple[bool, rules.Train | None]:
-        """Horaires fiables ou non, et prochain train d'un trajet, même supprimé."""
+    def route(self, ends: tuple[str, str]) -> tuple[bool, rules.Overview | None, datetime | None]:
+        """Horaires fiables ou non, état d'un trajet et heure de la dernière lecture réussie."""
         section = self.sections.get(ends)
         if section is None:
-            return False, None
+            return False, None, None
         now = dt_util.now()
         reading = self._irail.reading(section.route)
-        return rules.fresh(section, reading, now), next(iter(rules.waiting_trains(section, reading, now)), None)
+        state = rules.overview(section, reading, self._irail.incidents, now)
+        return rules.fresh(section, reading, now), state, reading.read_at
+
+    @callback
+    def refresh_trains(self) -> None:
+        for section in self.sections.values():
+            self._irail.refresh(section.route)
 
     def served(self) -> dict[str, dict[str, Any]]:
         return {page_id: built for page_id, (built, _) in self._built.items()}

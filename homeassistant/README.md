@@ -136,9 +136,18 @@ presence:
 
 ## Trains et météo
 
-Chaque trajet d'un tableau crée aussi un capteur « Prochain train … » : départ prévu, avec en attributs `delay` (minutes),
-`canceled`, `platform`, `platform_changed` et `summary`. Il sert aux automatisations, par exemple une alerte de retard sur
-un téléphone, sans interroger iRail une fois de plus. Après l'ajout d'un trajet, recharger l'intégration.
+Chaque trajet d'un tableau crée aussi deux entités, sans interroger iRail une fois de plus :
+
+- capteur « Prochain train … » : départ prévu, avec en attributs `delay` (minutes), `canceled`, `platform`,
+  `platform_changed`, `summary`, `real`, `arrival`, `duration`, `transfers`, `occupancy`, et le train de repli
+  (`fallback`, `fallback_time`, `fallback_vehicle`), premier train encore prenable après lui dans le même créneau ;
+- capteur « Trajet perturbé … » : allumé si un train à venir du créneau est supprimé ou dépasse le seuil de retard, si le
+  prochain change de voie ou porte une alerte. En attributs `trains`, `delayed`, `canceled`, `delay_max`, `message` et
+  `last_update`.
+
+Ils servent aux automatisations, par exemple une alerte de retard sur un téléphone. Le bouton « Actualiser les trains »
+relit les trajets tout de suite, au plus une fois toutes les 20 secondes. Après l'ajout d'un trajet, recharger
+l'intégration.
 
 Une page `type: board` montre, comme en gare, les prochains départs de 1 à 3 trajets, avec la météo du jour en tête :
 

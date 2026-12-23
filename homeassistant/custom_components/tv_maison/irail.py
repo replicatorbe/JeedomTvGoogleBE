@@ -49,6 +49,16 @@ class Irail:
         """Relit un trajet si son heure est venue. Sans attendre : le tableau sert ce qu'il sait déjà."""
         if route in self._busy or not rules.due(route, self.reading(route), dt_util.now()):
             return
+        self._start(route)
+
+    @callback
+    def refresh(self, route: rules.Route) -> None:
+        """Relit tout de suite, à la demande."""
+        if route not in self._busy and rules.may_force(self.reading(route), dt_util.now()):
+            self._start(route)
+
+    @callback
+    def _start(self, route: rules.Route) -> None:
         self._busy.add(route)
         self._hass.async_create_background_task(self._read(route), "tv_maison trains")
 

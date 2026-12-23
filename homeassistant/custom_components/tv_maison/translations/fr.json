@@ -47,6 +47,9 @@
       },
       "playing": {
         "name": "Lecture en cours"
+      },
+      "route_disturbed": {
+        "name": "Trajet perturbé {route}"
       }
     },
     "sensor": {
@@ -79,6 +82,9 @@
       },
       "sleep_if_free": {
         "name": "Mettre en veille si libre"
+      },
+      "refresh_trains": {
+        "name": "Actualiser les trains"
       }
     }
   },

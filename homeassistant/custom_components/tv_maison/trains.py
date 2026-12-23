@@ -18,6 +18,8 @@ MAX_TRAINS = 6
 MAX_NOTES = 2
 MAX_TITLE = 64
 MAX_NOTE = 200
+MAX_ALERTS = 3
+OCCUPANCY = {"low": "Faible", "medium": "Moyenne", "high": "Forte"}
 
 # iRail est un service gratuit : une lecture par minute seulement quand quelqu'un peut prendre le train.
 WATCH_SECONDS = 60
@@ -25,6 +27,8 @@ IDLE_SECONDS = 3600
 QUIET_HOURS = range(1, 5)
 BACKOFF_SECONDS = 60
 BACKOFF_WATCHING = 120
+# Lecture demandée à la main : jamais deux de suite.
+FORCE_SECONDS = 20
 # Un créneau lointain ne change guère : on le relit rarement.
 NEXT_SLOT_SECONDS = 1800
 FAR_SLOT_SECONDS = 10800
@@ -77,6 +81,8 @@ class Train:
     duration: int
     alerts: tuple[str, ...]
     slot: datetime  # début du créneau : le « jour » du train, même après minuit
+    arrival: datetime | None = None  # retard d'arrivée compris
+    occupancy: str = ""
 
     @property
     def real(self) -> datetime:
@@ -171,6 +177,11 @@ def due(route: Route, reading: Reading, now: datetime) -> bool:
     return (now - reading.read_at).total_seconds() >= (WATCH_SECONDS if live else IDLE_SECONDS) - 5
 
 
+def may_force(reading: Reading, now: datetime) -> bool:
+    last = max((at for at in (reading.read_at, reading.failed_at) if at), default=None)
+    return last is None or (now - last).total_seconds() >= FORCE_SECONDS
+
+
 def slots_to_read(route: Route, reading: Reading, now: datetime) -> list[Slot]:
     """Le créneau le plus proche à chaque lecture ; le suivant seulement quand ce qu'on en sait a vieilli."""
     wanted = []
@@ -211,6 +222,7 @@ def _train(raw: Any, slot: Slot, now: datetime) -> Train | None:
     arrival = raw["arrival"] if isinstance(raw.get("arrival"), dict) else {}
     info = departure["vehicleinfo"] if isinstance(departure.get("vehicleinfo"), dict) else {}
     direction = departure["direction"] if isinstance(departure.get("direction"), dict) else {}
+    occupancy = departure["occupancy"] if isinstance(departure.get("occupancy"), dict) else {}
     platform = clean(departure.get("platform"), 8)
     platform_info = departure["platforminfo"] if isinstance(departure.get("platforminfo"), dict) else {}
     alerts = []
@@ -237,7 +249,16 @@ def _train(raw: Any, slot: Slot, now: datetime) -> Train | None:
         duration=_int(raw.get("duration")),
         alerts=tuple(alerts),
         slot=slot.start,
+        arrival=_arrival(arrival, now),
+        occupancy=OCCUPANCY.get(str(occupancy.get("name")), ""),
     )
+
+
+def _arrival(raw: dict[str, Any], now: datetime) -> datetime | None:
+    if not 0 < (stamp := _int(raw.get("time"))) < 1e11:
+        return None
+    delay = max(-3600, min(86400, _int(raw.get("delay"))))
+    return datetime.fromtimestamp(stamp + delay, now.tzinfo)
 
 
 def parse_connections(data: Any, slot: Slot, now: datetime) -> tuple[list[Train], tuple[str, ...]]:
@@ -309,15 +330,59 @@ def _stale(route: Route, reading: Reading, now: datetime) -> str | None:
     return f"Horaires non relus depuis {when(reading.read_at, now)} : iRail injoignable ?"
 
 
-def waiting_trains(section: Section, reading: Reading, now: datetime) -> list[Train]:
-    """Trains d'un seul jour, sans ceux déjà partis. Le premier peut être supprimé."""
+def upcoming(section: Section, reading: Reading, now: datetime) -> list[Train]:
+    """Trains d'un seul créneau, sans ceux déjà partis. Le premier peut être supprimé."""
     waiting = [
         train
         for slot in slots(section.route, now)
         for train in reading.slots.get(slot.start, (now, []))[1]
         if not train.gone(now)
     ]
-    return [train for train in waiting if train.slot == waiting[0].slot][:MAX_TRAINS]
+    return [train for train in waiting if train.slot == waiting[0].slot]
+
+
+def waiting_trains(section: Section, reading: Reading, now: datetime) -> list[Train]:
+    return upcoming(section, reading, now)[:MAX_TRAINS]
+
+
+def fallback(trains: list[Train], now: datetime) -> Train | None:
+    """Premier train encore prenable après le prochain, le même jour."""
+    return next((train for train in trains[1:] if not train.canceled and train.real >= now), None)
+
+
+@dataclass(frozen=True, slots=True)
+class Overview:
+    """État d'un trajet : ses trains à venir et ce qui les perturbe."""
+
+    trains: list[Train]
+    fallback: Train | None
+    late: int
+    canceled: int
+    worst: int  # minutes
+    disturbed: bool
+    alerts: tuple[str, ...]
+
+
+def overview(section: Section, reading: Reading, incidents: list[tuple[str, str]], now: datetime) -> Overview:
+    trains = upcoming(section, reading, now)
+    delays = [late_minutes(train) for train in trains]
+    canceled = sum(train.canceled for train in trains)
+    worst = max(delays, default=0)
+    first = trains[0] if trains else None
+    names = reading.names or (section.route.start, section.route.end)
+    alerts = [f"{train.vehicle} : {text}" for train in trains for text in train.alerts] + about(names, incidents)
+    return Overview(
+        trains=trains,
+        fallback=fallback(trains, now),
+        late=sum(delay > 0 for delay in delays),
+        canceled=canceled,
+        worst=worst,
+        # Une perturbation du réseau se lit, mais ne dit pas que ce trajet est touché.
+        disturbed=canceled > 0
+        or worst >= section.threshold
+        or (first is not None and (first.platform_changed or bool(first.alerts))),
+        alerts=tuple(dict.fromkeys(alerts))[:MAX_ALERTS],
+    )
 
 
 def late_minutes(train: Train) -> int:

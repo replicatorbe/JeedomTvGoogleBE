@@ -15,6 +15,12 @@
       },
       "playing": {
         "default": "mdi:play-circle"
+      },
+      "route_disturbed": {
+        "default": "mdi:train-variant",
+        "state": {
+          "on": "mdi:alert"
+        }
       }
     },
     "sensor": {
@@ -43,6 +49,9 @@
       },
       "sleep_if_free": {
         "default": "mdi:television-off"
+      },
+      "refresh_trains": {
+        "default": "mdi:refresh"
       }
     }
   },

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import TvConfigEntry
-from .entity import TvEntity
+from .entity import RouteEntity, TvEntity
 
 
 async def async_setup_entry(
@@ -23,6 +25,10 @@ async def async_setup_entry(
             TvPresence(entry.entry_id, tv, "in_use"),
             TvPresence(entry.entry_id, tv, "human_took_over"),
             TvPresence(entry.entry_id, tv, "playing"),
+            *(
+                RouteDisturbed(entry.entry_id, tv, "route_disturbed", ends, section.title)
+                for ends, section in tv.boards.sections.items()
+            ),
         ]
     )
 
@@ -62,3 +68,29 @@ class TvPresence(TvEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return self._tv.home.presence.get(self._fields[self._key])
+
+
+class RouteDisturbed(RouteEntity, BinarySensorEntity):
+    """Un train du créneau, pas encore parti, est supprimé ou trop en retard, ou le prochain change de voie."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _unrecorded_attributes = frozenset({"last_update"})
+
+    @property
+    def is_on(self) -> bool | None:
+        state = self._route[1]
+        return state.disturbed if state else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        _, state, read_at = self._route
+        if state is None:
+            return {}
+        return {
+            "trains": len(state.trains),
+            "delayed": state.late,
+            "canceled": state.canceled,
+            "delay_max": state.worst,
+            "message": " — ".join(state.alerts),
+            "last_update": read_at.isoformat() if read_at else None,
+        }

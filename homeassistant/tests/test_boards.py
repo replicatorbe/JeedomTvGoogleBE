@@ -204,3 +204,25 @@ async def test_next_train_sensor(hass, station, entry):
     station.freezer.move_to(at(6, 40))
     await station.minute()
     assert hass.states.get(state.entity_id).attributes["vehicle"] == "IC 2"
+
+    assert hass.states.get(state.entity_id).attributes["fallback"] == ""
+
+
+async def test_route_disturbed_and_refresh(hass, station, entry):
+    station.freezer.move_to(at(6, 20))
+    station.answer(connection(at(6, 37), vehicle="IC 1"), connection(at(6, 52), vehicle="IC 2"))
+    await station.load()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await station.settle()
+    state = next(s for s in hass.states.async_all("binary_sensor") if "delay_max" in s.attributes)
+    assert (state.state, state.attributes["trains"], state.attributes["delayed"]) == ("off", 2, 0)
+    train = next(s for s in hass.states.async_all("sensor") if "fallback" in s.attributes)
+    assert train.attributes["fallback"].startswith("IC 2 · 06:52")
+
+    station.answer(connection(at(6, 37), delay=600, vehicle="IC 1"), connection(at(6, 52), vehicle="IC 2"))
+    button = next(s.entity_id for s in hass.states.async_all("button") if "train" in s.entity_id)
+    station.freezer.tick(25)
+    await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+    await station.settle()
+    state = hass.states.get(state.entity_id)
+    assert (state.state, state.attributes["delay_max"]) == ("on", 10)
