@@ -6,7 +6,7 @@ requires-python = ">=3.14"
 license = { text = "AGPL-3.0-or-later" }
 
 [dependency-groups]
-test = ["pytest-homeassistant-custom-component", "ruff"]
+test = ["pytest-homeassistant-custom-component", "ruff", "PyTurboJPEG", "av", "numpy"]
 
 [tool.uv]
 package = false
